@@ -114,7 +114,7 @@ def signup_request_otp(
     db.commit()
     send_email(
         email,
-        "Your TenderLens Verification Code",
+        "Your Tenders Verification Code",
         f"Your 6-digit OTP is: {otp}\nThis code expires in {settings.otp_expire_minutes} minutes.",
         log_body_on_local=True,
     )
@@ -151,7 +151,7 @@ def signup_resend_otp(
 
     send_email(
         email,
-        "Your New TenderLens Verification Code",
+        "Your New Tenders Verification Code",
         f"Your new 6-digit OTP is: {otp}\nThis code expires in {settings.otp_expire_minutes} minutes.",
         log_body_on_local=True,
     )
@@ -265,7 +265,7 @@ def forgot_password(
 
     send_email(
         user.email,
-        "TenderLens Password Reset Code",
+        "Tenders Password Reset Code",
         f"Your password reset code is: {code}\nThis code expires in {settings.reset_token_expire_minutes} minutes.",
         log_body_on_local=True,
     )
@@ -495,7 +495,7 @@ def revoke_session_by_link(token: str = Query(...), db: Session = Depends(get_db
         sess.revoked_at = datetime.now(timezone.utc)
         db.commit()
     return HTMLResponse(
-        "<h2>Session revoked</h2><p>That device has been signed out of TenderLens. "
+        "<h2>Session revoked</h2><p>That device has been signed out of Tenders. "
         "We recommend changing your password if you did not recognize the login.</p>"
     )
 

@@ -1,8 +1,9 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Landmark, ShieldCheck, AlertCircle, ArrowLeft, CheckCircle2, Lock } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { RecaptchaWidget } from "@/components/RecaptchaWidget";
 import { apiFetch } from "@/lib/api";
@@ -16,6 +17,7 @@ export default function GovtLoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,7 +45,7 @@ export default function GovtLoginPage() {
       saveSession(data);
       router.push("/govt/dashboard");
     } catch (err: any) {
-      const msg = err.message || "Invalid credentials.";
+      const msg = err.message || "Invalid credentials";
       if (msg.toLowerCase().includes("recaptcha")) {
         setNeedRecaptcha(true);
         setRecaptchaReset((n) => n + 1);
@@ -67,7 +69,7 @@ export default function GovtLoginPage() {
       setInfo(res.message);
       setMode("reset");
     } catch (err: any) {
-      setError(err.message || "Request failed.");
+      setError(err.message || "Request failed");
     } finally {
       setLoading(false);
     }
@@ -87,133 +89,116 @@ export default function GovtLoginPage() {
       setMode("login");
       setPassword("");
     } catch (err: any) {
-      setError(err.message || "Password reset failed.");
+      setError(err.message || "Reset failed");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex flex-col">
-      <header className="border-b border-[#cbd5e1] bg-white">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-          <Logo subtitle="Evaluation portal" />
-          <Link href="/" className="text-sm font-medium text-[#0f2942] underline">
-            Home
-          </Link>
-        </div>
-      </header>
+    <div className="min-h-screen deck-grid flex flex-col">
+      <div className="max-w-6xl w-full mx-auto px-6 py-5 flex items-center justify-between">
+        <Logo subtitle="Government Evaluation Portal" />
+        <Link href="/" className="text-xs font-semibold text-stone-600 hover:text-[#1F2421] inline-flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Home
+        </Link>
+      </div>
 
-      <main id="main-content" className="flex-1 flex items-start justify-center px-4 py-10">
-        <div className="panel w-full max-w-md p-6 space-y-5">
-          <div className="space-y-1 border-b border-[#e2e8f0] pb-3">
-            <h1 className="text-xl font-semibold text-[#0f172a]">
-              {mode === "login" && "Officer sign in"}
-              {mode === "forgot" && "Forgot password"}
-              {mode === "reset" && "Reset password"}
-            </h1>
-            <p className="text-xs text-[#475569]">
-              Authorised evaluation officers only. Public officer registration is disabled.
-            </p>
+      <div className="flex-1 flex items-center justify-center px-4 py-8">
+        <div className="grid md:grid-cols-12 max-w-4xl w-full card-elevated overflow-hidden">
+          <div className="md:col-span-5 bg-[#1B1E1C] text-white p-8 flex flex-col justify-between">
+            <div>
+              <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center mb-5 text-[#F17A53]">
+                <Landmark className="w-5 h-5" />
+              </div>
+              <h1 className="text-2xl font-extrabold leading-tight">Government Evaluation Portal</h1>
+              <p className="text-sm text-stone-300 mt-3 leading-relaxed">
+                Authorized officers only. Public officer registration is disabled;
+                accounts are provisioned via CLI script or existing officer invite.
+              </p>
+              <div className="mt-6 space-y-2 text-xs text-stone-300">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#F17A53]" />
+                  Strict HS256 JWT + revocable sessions
+                </div>
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-[#F17A53]" />
+                  All overrides require reason + proof file
+                </div>
+              </div>
+            </div>
           </div>
 
-          {error && <div className="banner-error text-sm" role="alert">{error}</div>}
-          {info && <div className="banner-pass text-sm" role="status">{info}</div>}
+          <div className="md:col-span-7 p-8">
+            <h2 className="text-xl font-extrabold text-[#1F2421] mb-4">
+              {mode === "login" ? "Officer Sign In" : mode === "forgot" ? "Forgot Password" : "Reset Password"}
+            </h2>
 
-          {mode === "login" && (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label htmlFor="g-email" className="field-label">Official email address</label>
-                <input
-                  id="g-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="field-input"
-                />
+            {error && (
+              <div className="mb-4 flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0" /> {error}
               </div>
-              <div>
-                <label htmlFor="g-password" className="field-label">Password</label>
-                <input
-                  id="g-password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="field-input"
-                />
+            )}
+            {info && (
+              <div className="mb-4 flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" /> {info}
               </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => { setMode("forgot"); setError(""); setInfo(""); }}
-                  className="text-xs font-semibold text-[#0f2942] underline cursor-pointer"
-                >
-                  Forgot password?
+            )}
+
+            {mode === "login" && (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">Official Email</label>
+                  <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">Password</label>
+                  <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm" />
+                </div>
+                <div className="flex justify-end">
+                  <button type="button" onClick={() => { setMode("forgot"); setError(""); setInfo(""); }} className="text-xs font-semibold text-[#E85527] hover:underline">
+                    Forgot password?
+                  </button>
+                </div>
+                {needRecaptcha && (
+                  <RecaptchaWidget
+                    siteKey={RECAPTCHA_SITE_KEY}
+                    onChange={setRecaptchaToken}
+                    resetSignal={recaptchaReset}
+                  />
+                )}
+                <button type="submit" disabled={loading || (needRecaptcha && Boolean(RECAPTCHA_SITE_KEY) && !recaptchaToken)} className="btn-charcoal w-full py-2.5 text-sm">
+                  {loading ? "Authenticating..." : "Enter Evaluation Command"}
                 </button>
-              </div>
-              {needRecaptcha && (
-                <RecaptchaWidget
-                  siteKey={RECAPTCHA_SITE_KEY}
-                  onChange={setRecaptchaToken}
-                  resetSignal={recaptchaReset}
-                />
-              )}
-              <button
-                type="submit"
-                disabled={loading || (needRecaptcha && Boolean(RECAPTCHA_SITE_KEY) && !recaptchaToken)}
-                className="btn-primary w-full"
-              >
-                {loading ? "Signing in..." : "Sign in"}
-              </button>
-            </form>
-          )}
+              </form>
+            )}
 
-          {mode === "forgot" && (
-            <form onSubmit={handleForgot} className="space-y-4">
-              <div>
-                <label htmlFor="gf-email" className="field-label">Official email address</label>
-                <input id="gf-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="field-input" />
-              </div>
-              <button type="submit" disabled={loading} className="btn-primary w-full">
-                {loading ? "Sending..." : "Send reset code"}
-              </button>
-              <button type="button" onClick={() => setMode("login")} className="text-xs text-[#475569] underline cursor-pointer">
-                Back to sign in
-              </button>
-            </form>
-          )}
+            {mode === "forgot" && (
+              <form onSubmit={handleForgot} className="space-y-4">
+                <input type="email" required placeholder="Official Email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm" />
+                <button type="submit" disabled={loading} className="btn-charcoal w-full py-2.5 text-sm">Send Reset Code</button>
+                <button type="button" onClick={() => setMode("login")} className="text-xs text-stone-500 hover:underline">Back to Sign In</button>
+              </form>
+            )}
 
-          {mode === "reset" && (
-            <form onSubmit={handleReset} className="space-y-4">
-              <div>
-                <label htmlFor="gr-code" className="field-label">Reset code</label>
-                <input id="gr-code" required value={resetCode} onChange={(e) => setResetCode(e.target.value)} className="field-input font-mono" />
-              </div>
-              <div>
-                <label htmlFor="gr-pw" className="field-label">New password (min 8 characters)</label>
-                <input id="gr-pw" type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="field-input" />
-              </div>
-              <button type="submit" disabled={loading} className="btn-primary w-full">
-                {loading ? "Updating..." : "Update password"}
-              </button>
-              <button type="button" onClick={() => setMode("login")} className="text-xs text-[#475569] underline cursor-pointer">
-                Back to sign in
-              </button>
-            </form>
-          )}
+            {mode === "reset" && (
+              <form onSubmit={handleReset} className="space-y-4">
+                <input required placeholder="Reset Code" value={resetCode} onChange={(e) => setResetCode(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono" />
+                <input type="password" required minLength={8} placeholder="New Password (min 8 chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm" />
+                <button type="submit" disabled={loading} className="btn-charcoal w-full py-2.5 text-sm">Update Password</button>
+                <button type="button" onClick={() => setMode("login")} className="text-xs text-stone-500 hover:underline">Back to Sign In</button>
+              </form>
+            )}
 
-          <div className="pt-3 border-t border-[#e2e8f0] text-xs text-[#475569]">
-            Supplier or vendor?{" "}
-            <Link href="/vendor/login" className="font-semibold text-[#0f2942] underline">
-              Go to vendor sign in
-            </Link>
+            <div className="mt-6 text-center text-xs text-stone-500">
+              Vendor looking to discover tenders?{" "}
+              <Link href="/vendor/login" className="font-semibold text-[#E85527] hover:underline">
+                Go to Vendor Portal
+              </Link>
+            </div>
           </div>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

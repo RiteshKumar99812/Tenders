@@ -379,5 +379,5 @@ def download_evaluation_pdf(
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="TenderLens_{tender.tender_ref}_Report.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="Tenders_{tender.tender_ref}_Report.pdf"'},
     )

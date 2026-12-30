@@ -1,0 +1,20 @@
+[Unit]
+Description=Tenders FastAPI Backend
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=tenders
+Group=tenders
+WorkingDirectory=/opt/tenders/backend
+EnvironmentFile=/opt/tenders/backend/.env
+Environment=TZ=Asia/Kolkata
+ExecStart=/opt/tenders/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8100 --workers 2 --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tenders-backend
+
+[Install]
+WantedBy=multi-user.target

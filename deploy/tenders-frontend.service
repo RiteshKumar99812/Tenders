@@ -1,0 +1,19 @@
+[Unit]
+Description=Tenders Next.js Frontend
+After=network.target tenders-backend.service
+
+[Service]
+Type=simple
+User=tenders
+Group=tenders
+WorkingDirectory=/opt/tenders/frontend
+EnvironmentFile=/opt/tenders/frontend/.env.local
+ExecStart=/usr/bin/env node /opt/tenders/frontend/node_modules/.bin/next start -p 3100
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tenders-frontend
+
+[Install]
+WantedBy=multi-user.target

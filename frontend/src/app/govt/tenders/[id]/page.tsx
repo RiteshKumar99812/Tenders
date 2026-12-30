@@ -1,11 +1,25 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Download,
+  ExternalLink,
+  Eye,
+  Play,
+  Plus,
+  Scale,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ProofModal } from "@/components/ProofModal";
 import { StatusBadge } from "@/components/StatusBadge";
-import { API_BASE, apiFetch, formatDate, formatINR } from "@/lib/api";
+import { API_BASE, apiFetch, formatINR } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import { Bid, Tender, VerificationCheck } from "@/lib/types";
 
@@ -22,7 +36,6 @@ export default function EvaluationWorkbenchPage() {
   const [selectedCheck, setSelectedCheck] = useState<VerificationCheck | null>(null);
   const [decisionBid, setDecisionBid] = useState<Bid | null>(null);
   const [decForm, setDecForm] = useState({ decision: "APPROVED", reason: "" });
-  const [expandedBids, setExpandedBids] = useState<Record<number, boolean>>({});
   const [showAddRule, setShowAddRule] = useState(false);
   const [newRule, setNewRule] = useState({
     rule_code: "R-NEW",
@@ -49,7 +62,7 @@ export default function EvaluationWorkbenchPage() {
       setBids(ev.bids || []);
       setServerMode(cfg.verification_mode || "demo");
     } catch (e: any) {
-      setErr(e.message || "Failed to load evaluation workbench.");
+      setErr(e.message || "Failed to load evaluation workbench");
     } finally {
       setLoading(false);
     }
@@ -64,10 +77,10 @@ export default function EvaluationWorkbenchPage() {
     setErr("");
     try {
       await apiFetch(`/api/tenders/${tenderId}/confirm-checklist`, { method: "POST" });
-      setMsg("Checklist confirmed by officer.");
+      setMsg("Checklist explicitly confirmed by officer. Evaluation is now unlocked.");
       await load();
     } catch (e: any) {
-      setErr(e.message || "Could not confirm checklist.");
+      setErr(e.message || "Could not confirm checklist");
     } finally {
       setConfirming(false);
     }
@@ -75,24 +88,16 @@ export default function EvaluationWorkbenchPage() {
 
   async function handleAddRule(e: React.FormEvent) {
     e.preventDefault();
-    setErr("");
     try {
       await apiFetch(`/api/tenders/${tenderId}/rules`, {
         method: "POST",
         body: JSON.stringify(newRule),
       });
       setShowAddRule(false);
-      setNewRule({
-        rule_code: `R${(tender?.rules.length || 0) + 1}`,
-        rule_type: "DOC_REQUIRED",
-        title: "",
-        required_value: "",
-        is_mandatory: true,
-        weight: 10,
-      });
+      setNewRule({ rule_code: `R${(tender?.rules.length || 0) + 1}`, rule_type: "DOC_REQUIRED", title: "", required_value: "", is_mandatory: true, weight: 10 });
       await load();
     } catch (e: any) {
-      setErr(e.message || "Failed to add rule.");
+      setErr(e.message || "Failed to add rule");
     }
   }
 
@@ -102,7 +107,7 @@ export default function EvaluationWorkbenchPage() {
       await apiFetch(`/api/tenders/${tenderId}/rules/${ruleId}`, { method: "DELETE" });
       await load();
     } catch (e: any) {
-      setErr(e.message || "Failed to delete rule.");
+      setErr(e.message || "Failed to delete rule");
     }
   }
 
@@ -121,12 +126,12 @@ export default function EvaluationWorkbenchPage() {
       });
       setMsg(
         updated.ai_fallback_used
-          ? `NIT uploaded. Local fallback used (${updated.ai_error || "AI unavailable"}). Review and confirm rules.`
-          : `NIT uploaded and ${updated.rules.length} rule(s) extracted via ${updated.ai_model_used}. Review and confirm rules.`
+          ? `NIT uploaded (${updated.rules.length} rules extracted via LOCAL FALLBACK ΓÇö ${updated.ai_error || "AI unavailable"}). Please review & confirm.`
+          : `NIT uploaded and ${updated.rules.length} rule(s) extracted via ${updated.ai_model_used}. Please review & confirm.`
       );
       await load();
     } catch (err: any) {
-      setErr(err.message || "NIT upload failed.");
+      setErr(err.message || "NIT upload failed");
     } finally {
       setUploadingNit(false);
       e.target.value = "";
@@ -142,10 +147,10 @@ export default function EvaluationWorkbenchPage() {
         method: "POST",
         body: JSON.stringify({}),
       });
-      setMsg("Evaluation completed.");
+      setMsg("Verification & deterministic rules evaluation completed.");
       await load();
     } catch (e: any) {
-      setErr(e.message || "Evaluation could not run.");
+      setErr(e.message || "Evaluation blocked or failed");
     } finally {
       setRunning(false);
     }
@@ -154,7 +159,6 @@ export default function EvaluationWorkbenchPage() {
   async function submitDecision(e: React.FormEvent) {
     e.preventDefault();
     if (!decisionBid) return;
-    setErr("");
     try {
       await apiFetch(`/api/evaluation/bids/${decisionBid.id}/decision`, {
         method: "POST",
@@ -162,10 +166,10 @@ export default function EvaluationWorkbenchPage() {
       });
       setDecisionBid(null);
       setDecForm({ decision: "APPROVED", reason: "" });
-      setMsg("Officer decision recorded and vendor notified.");
+      setMsg("Officer decision recorded in audit trail & vendor notified.");
       await load();
     } catch (e: any) {
-      setErr(e.message || "Failed to record decision.");
+      setErr(e.message || "Decision failed");
     }
   }
 
@@ -182,380 +186,234 @@ export default function EvaluationWorkbenchPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `TenderLens_${tender?.tender_ref || tenderId}_Report.pdf`;
+    a.download = `Tenders_${tender?.tender_ref || tenderId}_Report.pdf`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  function toggleBid(bidId: number) {
-    setExpandedBids((prev) => ({ ...prev, [bidId]: !prev[bidId] }));
-  }
-
-  if (loading) {
-    return <p className="text-sm text-[#475569]">Loading evaluation workbench...</p>;
-  }
-  if (!tender) {
-    return <div className="banner-error">{err || "Tender not found."}</div>;
+  if (loading || !tender) {
+    return <div className="text-sm text-stone-500 animate-pulse">Loading Evaluation Workbench...</div>;
   }
 
   const anySimulated =
     tender.verification_mode_used === "demo" ||
-    serverMode === "demo" ||
     bids.some((b) => b.checks.some((c) => c.is_simulated));
 
   return (
     <div className="space-y-6">
       {anySimulated && (
-        <div className="banner-error font-semibold" role="alert">
-          SIMULATED — Demo verification mode is active. Checks marked SIMULATED were not verified on live government registries.
+        <div className="rounded-2xl bg-red-600 text-white px-5 py-4 flex items-center gap-3 shadow-md">
+          <AlertTriangle className="w-6 h-6 shrink-0" />
+          <div>
+            <div className="text-sm font-extrabold uppercase tracking-wider">SIMULATED ΓÇö DEMO VERIFICATION MODE</div>
+            <div className="text-xs text-red-100">
+              Checks marked SIMULATED were NOT verified against live government registries. Set VERIFICATION_MODE=live with TINYFISH_API_KEY for real checks.
+            </div>
+          </div>
         </div>
       )}
 
-      <div className="border-b border-[#e2e8f0] pb-4 flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1 max-w-3xl">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
-            <span className="font-mono">{tender.tender_ref}</span>
-            <span>{tender.portal_name}</span>
+      <div className="card-elevated p-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-3xl space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-[#232624] text-white text-[10px] font-bold">{tender.portal_name}</span>
+            <span className="font-mono text-xs text-stone-500">{tender.tender_ref}</span>
             <StatusBadge status={tender.status} />
-            <span className="font-semibold text-[#0f172a]">{tender.evaluation_method}</span>
+            <StatusBadge status={tender.evaluation_method} />
           </div>
-          <h1 className="text-[22px] font-semibold text-[#0f172a]">{tender.title}</h1>
-          <div className="text-xs text-[#475569] space-x-3">
-            <span>{tender.department}</span>
-            <span>Deadline: {formatDate(tender.submission_deadline)}</span>
-            <a
-              href={tender.official_apply_url}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-[#0f2942] underline"
-            >
-              Official apply link
+          <h1 className="text-2xl font-extrabold text-[#1F2421]">{tender.title}</h1>
+          <div className="text-xs text-stone-500">
+            {tender.department} ┬╖{" "}
+            <a href={tender.official_apply_url} target="_blank" rel="noreferrer" className="text-[#E85527] font-semibold inline-flex items-center gap-1 hover:underline">
+              Official Apply Link <ExternalLink className="w-3 h-3" />
             </a>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            type="button"
             onClick={runPipeline}
             disabled={running || !tender.checklist_confirmed || bids.length === 0}
-            className="btn-primary"
+            title={!tender.checklist_confirmed ? "Confirm the checklist first" : ""}
+            className="btn-ember px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
+            <Play className="w-3.5 h-3.5" />
             {running
-              ? "Evaluating..."
+              ? "Verifying..."
               : serverMode === "demo"
-              ? "Run evaluation (DEMO)"
-              : "Run evaluation"}
+              ? "Run Evaluation (DEMO)"
+              : "Run TinyFish + Rules Engine"}
           </button>
-          <button type="button" onClick={downloadPdf} className="btn-secondary">
-            Export PDF
+          <button onClick={downloadPdf} className="btn-charcoal px-4 py-2 text-xs inline-flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5" /> Export PDF
           </button>
         </div>
       </div>
 
-      {msg && <div className="banner-pass" role="status">{msg}</div>}
-      {err && <div className="banner-error" role="alert">{err}</div>}
+      {msg && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-800">{msg}</div>}
+      {err && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700">{err}</div>}
 
       {tender.ai_summary && (
-        <div className="banner-neutral space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#334155]">
-            <span>Summary ({tender.ai_model_used || "Local"})</span>
+        <div className="bg-[#232624] text-white rounded-2xl p-5 space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#F17A53]">
+            <Cpu className="w-3.5 h-3.5" />
+            Explanation ┬╖ {tender.ai_model_used || "Local"}
             {tender.ai_fallback_used && (
-              <span className="px-1.5 py-0.5 rounded bg-[#fffbeb] border border-[#fde68a] text-[#92400e]">
-                Local fallback used
+              <span className="px-2 py-0.5 rounded bg-amber-400 text-black text-[10px]">
+                LOCAL FALLBACK USED
               </span>
             )}
           </div>
-          <p className="text-sm text-[#0f172a]">{tender.ai_summary}</p>
+          <p className="text-sm text-stone-100 leading-relaxed">{tender.ai_summary}</p>
           {tender.ai_error && (
-            <p className="text-xs text-[#92400e]">Provider error: {tender.ai_error}</p>
+            <div className="text-[11px] text-amber-300">Provider note: {tender.ai_error}</div>
           )}
         </div>
       )}
 
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-[#0f172a]">
-            Compliance rules ({tender.rules.length})
+      {}
+      <div className={`card-elevated p-5 space-y-3 ${!tender.checklist_confirmed ? "border-amber-400 bg-amber-50/30" : ""}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-extrabold text-[#1F2421] inline-flex items-center gap-2">
+            <Scale className="w-4 h-4 text-[#E85527]" />
+            Compliance Rulebook ({tender.rules.length} rules)
           </h2>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="btn-secondary text-xs py-1.5 px-3 cursor-pointer">
+            <label className="cursor-pointer px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold hover:bg-stone-50">
               {uploadingNit ? "Extracting NIT..." : "Upload NIT PDF"}
               <input
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png"
                 disabled={uploadingNit}
                 onChange={handleUploadNit}
-                className="sr-only"
+                className="hidden"
               />
             </label>
-            <button type="button" onClick={() => setShowAddRule(!showAddRule)} className="btn-secondary text-xs py-1.5 px-3">
-              {showAddRule ? "Close form" : "Add rule"}
+            <button onClick={() => setShowAddRule(!showAddRule)} className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold inline-flex items-center gap-1">
+              <Plus className="w-3.5 h-3.5" /> Add Rule
             </button>
             {tender.checklist_confirmed ? (
-              <StatusBadge status="APPROVED" label="Checklist confirmed" />
+              <span className="text-xs text-emerald-700 font-bold inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Officer Confirmed
+              </span>
             ) : (
-              <button
-                type="button"
-                onClick={confirmChecklist}
-                disabled={confirming || tender.rules.length === 0}
-                className="btn-primary text-xs py-1.5 px-3"
-              >
-                {confirming ? "Confirming..." : "Confirm checklist"}
+              <button onClick={confirmChecklist} disabled={confirming || tender.rules.length === 0} className="btn-ember px-4 py-1.5 text-xs">
+                {confirming ? "Confirming..." : "Confirm Checklist to Unlock Evaluation"}
               </button>
             )}
           </div>
         </div>
 
         {showAddRule && (
-          <form onSubmit={handleAddRule} className="panel p-4 bg-[#f8fafc] grid sm:grid-cols-6 gap-2 items-end">
-            <div>
-              <label htmlFor="nr-code" className="field-label">Code</label>
-              <input id="nr-code" required value={newRule.rule_code} onChange={(e) => setNewRule({ ...newRule, rule_code: e.target.value })} className="field-input font-mono text-xs" />
-            </div>
-            <div>
-              <label htmlFor="nr-type" className="field-label">Type</label>
-              <select id="nr-type" value={newRule.rule_type} onChange={(e) => setNewRule({ ...newRule, rule_type: e.target.value })} className="field-input text-xs">
-                <option value="LICENCE_VALID">LICENCE_VALID</option>
-                <option value="GST_ACTIVE">GST_ACTIVE</option>
-                <option value="NOT_DEBARRED">NOT_DEBARRED</option>
-                <option value="MIN_TURNOVER">MIN_TURNOVER</option>
-                <option value="MIN_EXPERIENCE">MIN_EXPERIENCE</option>
-                <option value="DOC_REQUIRED">DOC_REQUIRED</option>
-                <option value="PRICE_BENCHMARK">PRICE_BENCHMARK</option>
-                <option value="NO_COLLUSION">NO_COLLUSION</option>
-              </select>
-            </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="nr-title" className="field-label">Requirement</label>
-              <input id="nr-title" required value={newRule.title} onChange={(e) => setNewRule({ ...newRule, title: e.target.value })} className="field-input text-xs" />
-            </div>
-            <div>
-              <label htmlFor="nr-val" className="field-label">Required value</label>
-              <input id="nr-val" value={newRule.required_value} onChange={(e) => setNewRule({ ...newRule, required_value: e.target.value })} className="field-input font-mono text-xs" />
-            </div>
-            <button type="submit" className="btn-primary text-xs py-2">Save rule</button>
+          <form onSubmit={handleAddRule} className="rounded-xl bg-white border border-stone-200 p-3 grid sm:grid-cols-6 gap-2">
+            <input required placeholder="Code" value={newRule.rule_code} onChange={(e) => setNewRule({ ...newRule, rule_code: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs" />
+            <select value={newRule.rule_type} onChange={(e) => setNewRule({ ...newRule, rule_type: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs bg-white">
+              <option value="LICENCE_VALID">LICENCE_VALID</option>
+              <option value="GST_ACTIVE">GST_ACTIVE</option>
+              <option value="NOT_DEBARRED">NOT_DEBARRED</option>
+              <option value="MIN_TURNOVER">MIN_TURNOVER</option>
+              <option value="MIN_EXPERIENCE">MIN_EXPERIENCE</option>
+              <option value="DOC_REQUIRED">DOC_REQUIRED</option>
+              <option value="PRICE_BENCHMARK">PRICE_BENCHMARK</option>
+              <option value="NO_COLLUSION">NO_COLLUSION</option>
+            </select>
+            <input required placeholder="Rule Title" value={newRule.title} onChange={(e) => setNewRule({ ...newRule, title: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs sm:col-span-2" />
+            <input placeholder="Required Value" value={newRule.required_value} onChange={(e) => setNewRule({ ...newRule, required_value: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs" />
+            <button type="submit" className="btn-charcoal px-3 py-1.5 text-xs">Save</button>
           </form>
         )}
 
-        <div className="panel overflow-x-auto">
-          {tender.rules.length === 0 ? (
-            <div className="p-5 text-sm text-[#475569]">
-              No rules added yet. Upload an NIT PDF or add rules manually before confirming.
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {tender.rules.map((r) => (
+            <div key={r.id} className="rounded-xl bg-white border border-stone-200 p-3 text-xs relative">
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-mono font-bold text-[#E85527]">{r.rule_code}</span>
+                <button onClick={() => handleDeleteRule(r.id)} className="text-stone-400 hover:text-red-600" title="Delete rule">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="font-bold text-[#1F2421]">{r.title}</div>
+              <div className="text-stone-500 mt-0.5">{r.rule_type} ┬╖ Req: {r.required_value || "-"}</div>
             </div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Type</th>
-                  <th>Requirement</th>
-                  <th>Required value</th>
-                  <th>Mandatory</th>
-                  <th>Weight</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tender.rules.map((r) => (
-                  <tr key={r.id}>
-                    <td className="font-mono text-xs">{r.rule_code}</td>
-                    <td className="text-xs">{r.rule_type}</td>
-                    <td className="font-medium">{r.title}</td>
-                    <td className="font-mono text-xs">{r.required_value || "—"}</td>
-                    <td className="text-xs">{r.is_mandatory ? "Yes" : "No"}</td>
-                    <td className="tabular-nums text-xs">{r.weight}</td>
-                    <td>
-                      <button type="button" onClick={() => handleDeleteRule(r.id)} className="btn-danger text-xs px-2 py-1">
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          ))}
         </div>
-      </section>
+      </div>
 
-      <section className="space-y-2">
-        <h2 className="text-base font-semibold text-[#0f172a]">
-          Bids and verification checks ({bids.length})
-        </h2>
-        <div className="panel overflow-x-auto">
-          {bids.length === 0 ? (
-            <div className="p-5 text-sm text-[#475569]">
-              No bids submitted yet. Vendors record bid references from the Vendor portal.
+      {}
+      <div className="space-y-4">
+        <h2 className="text-lg font-extrabold text-[#1F2421]">Bids & Evidence ({bids.length})</h2>
+        {bids.length === 0 ? (
+          <div className="card-elevated p-10 text-center space-y-1.5">
+            <div className="text-sm font-bold text-[#1F2421]">No bids submitted yet</div>
+            <p className="text-xs text-stone-500">
+              Vendors discover this tender in the Vendor Portal, apply on the official government website, and record their bid reference here.
+            </p>
+          </div>
+        ) : bids.map((b) => (
+          <div key={b.id} className="card-elevated overflow-hidden">
+            <div className="px-6 py-4 bg-stone-50/70 border-b border-stone-200 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-extrabold text-[#1F2421]">{b.vendor_name}</span>
+                  <StatusBadge status={b.status} label={b.rank_label || b.status} />
+                  {b.officer_decision && <StatusBadge status={b.officer_decision} label={`Officer: ${b.officer_decision}`} />}
+                  <Link href={`/vendors/${b.vendor_id}`} className="text-[11px] font-semibold text-[#E85527] hover:underline">Profile ΓåÆ</Link>
+                </div>
+                <div className="text-xs text-stone-500 mt-1">{b.ai_verdict_summary || "Pending evaluation"}</div>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="text-right">
+                  <div className="text-[10px] font-bold uppercase text-stone-400">Quoted Price</div>
+                  <div className="text-lg font-extrabold font-mono text-[#1F2421]">{formatINR(b.quoted_price)}</div>
+                </div>
+                <button
+                  onClick={() => { setDecisionBid(b); setDecForm({ decision: b.status === "QUALIFIED" ? "APPROVED" : "REJECTED", reason: b.officer_reason || "" }); }}
+                  className="btn-charcoal px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" /> Decide
+                </button>
+              </div>
             </div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Vendor</th>
-                  <th>Rank</th>
-                  <th>Quoted price</th>
-                  <th>Tech / composite</th>
-                  <th>Status</th>
-                  <th>Officer decision</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bids.map((b) => {
-                  const isOpen = expandedBids[b.id] ?? true;
-                  return (
-                    <Fragment key={b.id}>
-                      <tr>
-                        <td>
-                          <div className="font-medium">{b.vendor_name}</div>
-                          <div className="text-xs text-[#475569] space-x-2">
-                            <Link href={`/vendors/${b.vendor_id}`} className="text-[#0f2942] underline">
-                              Profile
-                            </Link>
-                            {b.ai_verdict_summary && <span>{b.ai_verdict_summary}</span>}
-                          </div>
-                          {b.officer_reason && (
-                            <div className="text-xs text-[#334155] mt-1">
-                              Officer note: {b.officer_reason}
-                            </div>
-                          )}
-                        </td>
-                        <td className="text-xs font-semibold whitespace-nowrap">{b.rank_label || "—"}</td>
-                        <td className="font-mono text-xs whitespace-nowrap">{formatINR(b.quoted_price)}</td>
-                        <td className="tabular-nums text-xs whitespace-nowrap">
-                          {b.technical_score.toFixed(1)} / {b.composite_score.toFixed(1)}
-                        </td>
-                        <td><StatusBadge status={b.status} /></td>
-                        <td className="whitespace-nowrap">
-                          {b.officer_decision ? <StatusBadge status={b.officer_decision} /> : <span className="text-xs text-[#475569]">Pending</span>}
-                        </td>
-                        <td className="whitespace-nowrap">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => toggleBid(b.id)}
-                              className="btn-secondary text-xs px-2.5 py-1"
-                              aria-expanded={isOpen}
-                            >
-                              {isOpen ? "Hide checks" : `Show checks (${b.checks.length})`}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDecisionBid(b);
-                                setDecForm({
-                                  decision: b.status === "QUALIFIED" ? "APPROVED" : "REJECTED",
-                                  reason: b.officer_reason || "",
-                                });
-                              }}
-                              className="btn-primary text-xs px-2.5 py-1"
-                            >
-                              Decide
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                      {isOpen && b.checks.length > 0 && (
-                        <tr>
-                          <td colSpan={7} className="bg-[#f8fafc] p-3">
-                            <div className="border border-[#cbd5e1] rounded bg-white overflow-x-auto">
-                              <table className="data-table">
-                                <thead>
-                                  <tr>
-                                    <th>Source / check</th>
-                                    <th>Requirement</th>
-                                    <th>Finding</th>
-                                    <th>Status</th>
-                                    <th>Proof</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {b.checks.map((c) => (
-                                    <tr key={c.id}>
-                                      <td className="text-xs whitespace-nowrap">{c.source_name || c.agent_name}</td>
-                                      <td className="text-xs font-medium">{c.requirement_text}</td>
-                                      <td className="text-xs text-[#334155] max-w-md">{c.agent_finding}</td>
-                                      <td className="whitespace-nowrap">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          <StatusBadge status={c.status} />
-                                          {c.is_simulated && (
-                                            <span className="px-1.5 py-0.5 rounded bg-[#fef2f2] border border-[#fecaca] text-[#991b1b] text-xs font-bold">
-                                              SIMULATED
-                                            </span>
-                                          )}
-                                        </div>
-                                      </td>
-                                      <td className="whitespace-nowrap">
-                                        <button
-                                          type="button"
-                                          onClick={() => setSelectedCheck(c)}
-                                          className="btn-secondary text-xs px-2 py-1"
-                                        >
-                                          Upload proof / view
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
+            <div className="p-5 grid md:grid-cols-2 gap-3">
+              {b.checks.map((c) => (
+                <div key={c.id} className="rounded-xl border border-stone-200 p-3.5 flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-stone-400">{c.agent_name}</span>
+                      <StatusBadge status={c.status} />
+                      {c.is_simulated && <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-extrabold">SIMULATED</span>}
+                    </div>
+                    <div className="text-xs font-bold text-[#1F2421]">{c.requirement_text}</div>
+                    <div className="text-[11px] text-stone-600 line-clamp-2">{c.agent_finding}</div>
+                  </div>
+                  <button onClick={() => setSelectedCheck(c)} className="shrink-0 px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-xs font-semibold text-stone-700 inline-flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" /> Inspect
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
 
       <ProofModal check={selectedCheck} onClose={() => setSelectedCheck(null)} allowOverride onUpdated={load} />
 
       {decisionBid && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0f172a]/50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="decision-modal-title"
-        >
-          <form onSubmit={submitDecision} className="bg-white border border-[#cbd5e1] rounded-md max-w-md w-full p-5 space-y-4 shadow-md">
-            <h3 id="decision-modal-title" className="text-base font-semibold text-[#0f172a]">
-              Record decision: {decisionBid.vendor_name}
-            </h3>
-            <div>
-              <label htmlFor="dec-type" className="field-label">Decision</label>
-              <select
-                id="dec-type"
-                value={decForm.decision}
-                onChange={(e) => setDecForm({ ...decForm, decision: e.target.value })}
-                className="field-input"
-              >
-                <option value="APPROVED">Approve / recommend award</option>
-                <option value="REJECTED">Reject / disqualify</option>
-                <option value="FLAGGED_COMMITTEE">Escalate to committee</option>
-              </select>
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form onSubmit={submitDecision} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-lg font-extrabold text-[#1F2421]">{decisionBid.vendor_name}</h3>
+              <button type="button" onClick={() => setDecisionBid(null)} className="p-1.5 rounded-lg hover:bg-stone-100"><X className="w-4 h-4" /></button>
             </div>
-            <div>
-              <label htmlFor="dec-reason" className="field-label">Written reason (sent to vendor and audit log)</label>
-              <textarea
-                id="dec-reason"
-                rows={3}
-                required
-                minLength={5}
-                value={decForm.reason}
-                onChange={(e) => setDecForm({ ...decForm, reason: e.target.value })}
-                className="field-input"
-              />
-            </div>
+            <select value={decForm.decision} onChange={(e) => setDecForm({ ...decForm, decision: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm">
+              <option value="APPROVED">Approve / Recommend Award</option>
+              <option value="REJECTED">Reject / Disqualify</option>
+              <option value="FLAGGED_COMMITTEE">Escalate to Committee</option>
+            </select>
+            <textarea rows={3} required minLength={5} value={decForm.reason} onChange={(e) => setDecForm({ ...decForm, reason: e.target.value })} placeholder="Mandatory justification (sent to vendor & audit log)..." className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDecisionBid(null)} className="btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" className="btn-primary">
-                Save decision
-              </button>
+              <button type="button" onClick={() => setDecisionBid(null)} className="px-4 py-2 text-xs font-semibold text-stone-600">Cancel</button>
+              <button type="submit" className="btn-ember px-5 py-2 text-xs">Confirm Decision</button>
             </div>
           </form>
         </div>

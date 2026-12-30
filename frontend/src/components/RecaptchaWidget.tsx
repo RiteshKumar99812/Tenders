@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useRef } from "react";
 
@@ -51,7 +51,8 @@ export function RecaptchaWidget({
       window.__tlRecaptchaCallbacks = [];
     };
 
-    if (!document.getElementById("tl-recaptcha-script")) {
+    const existing = document.getElementById("tl-recaptcha-script");
+    if (!existing) {
       const s = document.createElement("script");
       s.id = "tl-recaptcha-script";
       s.src = "https://www.google.com/recaptcha/api.js?onload=onTLRecaptchaLoad&render=explicit";
@@ -70,11 +71,11 @@ export function RecaptchaWidget({
 
   if (!siteKey) {
     return (
-      <div className="banner-warning text-xs">
-        reCAPTCHA is required by the server, but <code>NEXT_PUBLIC_RECAPTCHA_SITE_KEY</code> is not configured in <code>frontend/.env.local</code>.
+      <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+        reCAPTCHA is required by the server, but <code>NEXT_PUBLIC_RECAPTCHA_SITE_KEY</code> is not set in <code>frontend/.env.local</code>.
       </div>
     );
   }
 
-  return <div ref={containerRef} className="py-1" />;
+  return <div ref={containerRef} className="flex justify-center py-1" />;
 }

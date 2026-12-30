@@ -102,7 +102,7 @@ def generate_evaluation_pdf(tender, bids: List, rules: List) -> bytes:
 
     elements.extend(
         [
-            Paragraph("TENDERLENS — VERIFIED EVALUATION AUDIT REPORT", title_style),
+            Paragraph("TENDERS — VERIFIED EVALUATION AUDIT REPORT", title_style),
             Paragraph(
                 f"Ref: {tender.tender_ref} | Portal: {tender.portal_name} | Method: {tender.evaluation_method} | Mode: {(tender.verification_mode_used or 'live').upper()}",
                 accent_style,

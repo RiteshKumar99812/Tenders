@@ -63,9 +63,9 @@ def create_access_token_and_session(
         revoke_url = f"{settings.backend_url.rstrip('/')}/auth/sessions/revoke-by-link?token={revoke_tok}"
         send_email(
             user.email,
-            "New Device Login Alert — TenderLens",
+            "New Device Login Alert — Tenders",
             (
-                f"A new sign-in occurred on your TenderLens account.\n"
+                f"A new sign-in occurred on your Tenders account.\n"
                 f"IP: {ip_addr}\nDevice: {ua}\nTime (UTC): {now.isoformat()}\n\n"
                 f"If this was not you, revoke this session immediately:\n{revoke_url}\n"
             ),

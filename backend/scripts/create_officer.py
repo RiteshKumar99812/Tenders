@@ -11,7 +11,7 @@ from app.database import SessionLocal
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create a TenderLens GOVT_OFFICER account")
+    parser = argparse.ArgumentParser(description="Create a Tenders GOVT_OFFICER account")
     parser.add_argument("--email", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--department", required=True)

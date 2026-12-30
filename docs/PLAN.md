@@ -1,4 +1,4 @@
-# TenderLens Completion Plan (Phases 0–7)
+# Tenders Completion Plan (Phases 0–7)
 
 > **Non-negotiable rules enforced across all phases**
 > 1. Never fake verification. `PASS` only from a real source or a named officer confirmation; otherwise `MANUAL_REQUIRED`. Remove fake government-portal screenshot generation (`evidence_gen.py`).

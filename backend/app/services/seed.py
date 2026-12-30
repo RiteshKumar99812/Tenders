@@ -79,7 +79,7 @@ async def seed_database(db: Session) -> None:
         category="Construction Materials",
         portal_name="GeM",
         official_apply_url="https://gem.gov.in/",
-        description="Illustrative tender mirroring TenderLens deck Slide 3. Rules are NOT auto-confirmed.",
+        description="Illustrative tender mirroring presentation deck Slide 3. Rules are NOT auto-confirmed.",
         price_benchmark=368.0,
         price_unit="per bag",
         evaluation_method="L1",

@@ -1,6 +1,7 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
+import { AlertTriangle, Laptop, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
 import { apiFetch, formatDate } from "@/lib/api";
 
 interface SessionItem {
@@ -28,7 +29,7 @@ export function SessionsManager() {
       const data = await apiFetch<SessionItem[]>("/auth/sessions");
       setSessions(data || []);
     } catch (e: any) {
-      setErr(e.message || "Failed to load sessions.");
+      setErr(e.message || "Failed to load sessions");
     } finally {
       setLoading(false);
     }
@@ -44,102 +45,93 @@ export function SessionsManager() {
     setErr("");
     try {
       await apiFetch(`/auth/sessions/${tokenId}/revoke`, { method: "POST" });
-      setMsg(`Session ${tokenId.slice(0, 8)} revoked.`);
+      setMsg(`Session ${tokenId.slice(0, 8)}ΓÇª revoked immediately.`);
       await load();
     } catch (e: any) {
-      setErr(e.message || "Failed to revoke session.");
+      setErr(e.message || "Failed to revoke session");
     } finally {
       setRevoking(null);
     }
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#e2e8f0] pb-4">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold text-[#0f172a]">Active sessions</h1>
-          <p className="text-sm text-[#475569] mt-0.5">
-            Devices currently or recently signed in to your account.
+          <div className="text-xs font-bold uppercase tracking-widest text-[#E85527]">
+            Account Security
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2421]">
+            Active Device Sessions
+          </h1>
+          <p className="text-sm text-stone-500 mt-1">
+            Review every signed-in browser/device and revoke suspicious sessions instantly.
           </p>
         </div>
-        <button type="button" onClick={load} className="btn-secondary">
-          Refresh
+        <button onClick={load} className="btn-charcoal px-4 py-2 text-xs inline-flex items-center gap-1.5">
+          <RefreshCw className="w-3.5 h-3.5" /> Refresh
         </button>
       </div>
 
-      {msg && <div className="banner-pass">{msg}</div>}
-      {err && <div className="banner-error">{err}</div>}
+      {msg && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs text-emerald-800">{msg}</div>}
+      {err && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs text-red-700">{err}</div>}
 
-      <div className="panel overflow-x-auto">
+      <div className="card-elevated overflow-hidden">
         {loading ? (
-          <div className="p-5 text-sm text-[#475569]">Loading sessions...</div>
+          <div className="p-6 text-sm text-stone-500">Loading active sessions...</div>
         ) : sessions.length === 0 ? (
-          <div className="p-6 text-sm text-[#475569]">No sessions recorded.</div>
+          <div className="p-8 text-center text-sm text-stone-500">No sessions recorded.</div>
         ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>IP address</th>
-                <th>Browser / device</th>
-                <th>Started</th>
-                <th>Expires</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((s) => {
-                const isRevoked = Boolean(s.revoked_at);
-                return (
-                  <tr key={s.token_id}>
-                    <td className="font-mono text-xs whitespace-nowrap">
-                      {s.ip_address || "Unknown"}
-                    </td>
-                    <td className="text-xs text-[#334155] max-w-xs break-words">
-                      <div>{s.user_agent || "Unknown browser"}</div>
-                      <div className="text-[#64748b] font-mono mt-0.5">
-                        ID: {s.token_id.slice(0, 12)}
+          <div className="divide-y divide-stone-200">
+            {sessions.map((s) => {
+              const isRevoked = Boolean(s.revoked_at);
+              return (
+                <div key={s.token_id} className="p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3 min-w-0 max-w-2xl">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isRevoked ? "bg-stone-100 text-stone-400" : s.is_current ? "bg-emerald-50 text-emerald-700" : "bg-orange-50 text-[#E85527]"}`}>
+                      <Laptop className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-mono font-bold text-[#1F2421]">
+                          {s.ip_address || "Unknown IP"}
+                        </span>
+                        {s.is_current && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3" /> Current Device
+                          </span>
+                        )}
+                        {s.is_new_device && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 inline-flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3" /> New Device Alert
+                          </span>
+                        )}
+                        {isRevoked && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+                            Revoked
+                          </span>
+                        )}
                       </div>
-                    </td>
-                    <td className="text-xs whitespace-nowrap">{formatDate(s.created_at)}</td>
-                    <td className="text-xs whitespace-nowrap">{formatDate(s.expires_at)}</td>
-                    <td className="whitespace-nowrap space-x-1">
-                      {isRevoked ? (
-                        <span className="inline-block px-2 py-0.5 rounded text-xs font-semibold border bg-[#fef2f2] text-[#991b1b] border-[#fecaca]">
-                          Revoked
-                        </span>
-                      ) : s.is_current ? (
-                        <span className="inline-block px-2 py-0.5 rounded text-xs font-semibold border bg-[#f0fdf4] text-[#166534] border-[#bbf7d0]">
-                          Current
-                        </span>
-                      ) : (
-                        <span className="inline-block px-2 py-0.5 rounded text-xs font-semibold border bg-[#f8fafc] text-[#334155] border-[#cbd5e1]">
-                          Active
-                        </span>
-                      )}
-                      {s.is_new_device && (
-                        <span className="inline-block px-2 py-0.5 rounded text-xs font-semibold border bg-[#fffbeb] text-[#92400e] border-[#fde68a]">
-                          New device
-                        </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {!isRevoked && (
-                        <button
-                          type="button"
-                          onClick={() => handleRevoke(s.token_id)}
-                          disabled={revoking === s.token_id}
-                          className="btn-danger"
-                        >
-                          {revoking === s.token_id ? "Revoking..." : s.is_current ? "Sign out" : "Revoke"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      <div className="text-xs text-stone-600 truncate">{s.user_agent || "Unknown browser"}</div>
+                      <div className="text-[11px] text-stone-400 font-mono">
+                        ID: {s.token_id.slice(0, 12)}ΓÇª ┬╖ Started {formatDate(s.created_at)} ┬╖ Expires {formatDate(s.expires_at)}
+                      </div>
+                    </div>
+                  </div>
+                  {!isRevoked && (
+                    <button
+                      onClick={() => handleRevoke(s.token_id)}
+                      disabled={revoking === s.token_id}
+                      className="px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      {revoking === s.token_id ? "Revoking..." : s.is_current ? "Sign Out Here" : "Revoke"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

@@ -1,4 +1,4 @@
-# TenderLens — Verified AI Public Procurement Platform
+# Tenders — Verified AI Public Procurement Platform
 
 > **AI extracts and explains · Deterministic rules decide · Real sources or named officers verify · Human officers approve.**
 

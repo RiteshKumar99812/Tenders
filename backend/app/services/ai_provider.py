@@ -168,7 +168,7 @@ class UnifiedAIProvider:
         self, nit_text: str, category: str = "General", evaluation_method: str = "L1"
     ) -> AIResult:
         prompt = (
-            "You are TenderLens Stage-1 NIT extraction engine.\n"
+            "You are the Stage-1 NIT extraction engine.\n"
             "Extract ONLY eligibility and compliance rules EXPLICITLY stated in the NIT text below.\n"
             "CRITICAL: Do NOT invent turnover amounts, experience years, IS codes, or ISO requirements "
             "if they are NOT explicitly mentioned in the text. Return an empty rules list if none are stated.\n"
@@ -230,7 +230,7 @@ class UnifiedAIProvider:
 
     async def explain_evaluation(self, tender_title: str, method: str, bids_snapshot: List[Dict[str, Any]]) -> AIResult:
         prompt = (
-            "You are TenderLens explanation assistant (Groq).\n"
+            "You are the evaluation explanation assistant (Groq).\n"
             "The deterministic rules engine ALREADY decided every pass/fail and rank.\n"
             "Do NOT alter outcomes. Explain concisely why each bid was qualified, disqualified, flagged, or sent to manual review.\n"
             f"Tender: {tender_title} | Method: {method}\n"
@@ -275,7 +275,7 @@ class UnifiedAIProvider:
     ) -> AIResult:
         non_pass = [c for c in actual_checks if c.get("status") != "PASS"]
         prompt = (
-            "You are TenderLens Vendor Improvement Coach.\n"
+            "You are the Vendor Improvement Coach.\n"
             "Generate concrete feedback grounded STRICTLY in the actual non-PASS checks below. "
             "Do NOT invent failure reasons that are not listed.\n"
             f"Vendor: {vendor_name} | Tender: {tender_title} | Bid Status: {bid_status}\n"

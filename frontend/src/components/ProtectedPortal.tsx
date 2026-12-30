@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -27,8 +27,10 @@ export function ProtectedPortal({
 
   if (!ready || !session) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center p-6">
-        <p className="text-sm text-[#475569]">Checking session...</p>
+      <div className="min-h-screen deck-grid flex items-center justify-center">
+        <div className="text-sm font-medium text-stone-500 animate-pulse">
+          Verifying portal credentials...
+        </div>
       </div>
     );
   }

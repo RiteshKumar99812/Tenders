@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="TenderLens API",
+    title="Tenders API",
     description="Hardened AI-verified public procurement platform (Vendor & Government Portals)",
     version="2.0.0",
     lifespan=lifespan,
@@ -67,7 +67,7 @@ app.include_router(notifications.router)
 @app.get("/")
 def root():
     return {
-        "service": "TenderLens API",
+        "service": "Tenders API",
         "version": "2.0.0",
         "status": "online",
         "verification_mode": settings.verification_mode,
