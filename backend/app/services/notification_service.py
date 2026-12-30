@@ -59,7 +59,6 @@ def create_notification(
 
 
 def recompute_vendor_readiness(db: Session, vendor: models.VendorProfile) -> float:
-    """Computes vendor readiness from confirmed/verified documents & experiences."""
     today = date.today()
     docs = db.query(models.VendorDocument).filter(models.VendorDocument.vendor_id == vendor.id).all()
     exps = db.query(models.VendorExperience).filter(models.VendorExperience.vendor_id == vendor.id).all()
@@ -102,10 +101,6 @@ def _match_threshold(days_left: int, thresholds: List[int]) -> int | None:
 
 
 def scan_document_expiries(db: Session) -> dict:
-    """
-    Daily expiry alert engine for thresholds 60, 30, 7, and 0 (expired).
-    Sends deduplicated IN_APP notifications and EMAIL alerts using NotificationDeliveryLog.
-    """
     today = date.today()
     thresholds = _thresholds()
     in_app_sent = 0
@@ -143,7 +138,6 @@ def scan_document_expiries(db: Session) -> dict:
 
         user = doc.vendor.user
 
-        # In-app deduplicated delivery
         has_in_app = (
             db.query(models.NotificationDeliveryLog)
             .filter_by(document_id=doc.id, threshold_days=bucket, channel="IN_APP")
@@ -159,7 +153,6 @@ def scan_document_expiries(db: Session) -> dict:
             doc.last_alert_sent_at = datetime.now(timezone.utc)
             in_app_sent += 1
 
-        # Email deduplicated delivery
         has_email = (
             db.query(models.NotificationDeliveryLog)
             .filter_by(document_id=doc.id, threshold_days=bucket, channel="EMAIL")

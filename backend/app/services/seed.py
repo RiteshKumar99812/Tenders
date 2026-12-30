@@ -7,11 +7,6 @@ from .notification_service import log_audit, recompute_vendor_readiness, scan_do
 
 
 async def seed_database(db: Session) -> None:
-    """
-    Runs ONLY when SEED_DEMO=true.
-    Reads optional DEMO_OFFICER_PASSWORD / DEMO_VENDOR_PASSWORD from env (never hardcoded).
-    NEVER generates fake portal screenshots or fake PASS verifications.
-    """
     if db.query(models.User).count() > 0:
         return
 

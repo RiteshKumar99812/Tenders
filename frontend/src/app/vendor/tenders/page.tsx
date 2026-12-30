@@ -1,16 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  ExternalLink,
-  Search,
-  Send,
-  AlertCircle,
-  X,
-} from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
-import { apiFetch, formatDate } from "@/lib/api";
+import { apiFetch, formatDate, formatINR } from "@/lib/api";
 import { Tender } from "@/lib/types";
 
 export default function VendorTendersPage() {
@@ -62,10 +54,10 @@ export default function VendorTendersPage() {
       });
       setActiveTender(null);
       setBidForm({ quoted_price: "", portal_bid_ref: "", claimed_bis_licence: "", technical_proposal: "" });
-      setFeedback({ type: "success", text: "Bid packet recorded for TenderLens verification!" });
+      setFeedback({ type: "success", text: "Bid reference recorded for evaluation." });
       await load();
     } catch (err: any) {
-      setFeedback({ type: "error", text: err.message || "Could not submit bid" });
+      setFeedback({ type: "error", text: err.message || "Could not submit bid." });
     } finally {
       setSubmitting(false);
     }
@@ -83,290 +75,203 @@ export default function VendorTendersPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <div className="text-xs font-bold uppercase tracking-widest text-[#E85527]">
-          Multi-Portal Tender Discovery
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2421]">
-          Open Government Tenders
-        </h1>
-        <p className="text-sm text-stone-500 mt-1">
-          Official bidding always happens on the government website first (GeM /
-          CPPP / eProcure). Use the direct apply link below, then record your bid
-          reference here for instant compliance verification and tracking.
+    <div className="space-y-5">
+      <div className="border-b border-[#e2e8f0] pb-4">
+        <h1 className="text-[22px] font-semibold text-[#0f172a]">Tenders</h1>
+        <p className="text-sm text-[#475569] mt-0.5">
+          Submit your official bid on the government website first (GeM or CPPP), then record the bid reference here.
         </p>
       </div>
 
       {feedback && (
-        <div
-          className={`rounded-xl px-4 py-3 text-sm border ${
-            feedback.type === "error"
-              ? "bg-red-50 border-red-200 text-red-700"
-              : "bg-emerald-50 border-emerald-200 text-emerald-800"
-          }`}
-        >
+        <div className={feedback.type === "error" ? "banner-error" : "banner-pass"} role="alert">
           {feedback.text}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-[220px]">
+          <label htmlFor="tender-search" className="sr-only">Search tenders</label>
           <input
+            id="tender-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by tender title, reference, department..."
-            className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-300 bg-white text-sm"
+            placeholder="Search by reference, title, or department"
+            className="field-input"
           />
         </div>
-        <div className="flex gap-1.5 bg-white border border-stone-200 rounded-xl p-1">
+        <div className="flex items-center gap-1" role="group" aria-label="Filter by portal">
           {["ALL", "GeM", "CPPP"].map((p) => (
             <button
               key={p}
+              type="button"
               onClick={() => setPortalFilter(p)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                portalFilter === p
-                  ? "bg-[#232624] text-white"
-                  : "text-stone-600 hover:bg-stone-100"
-              }`}
+              className={portalFilter === p ? "btn-primary text-xs py-2 px-3" : "btn-secondary text-xs py-2 px-3"}
             >
-              {p}
+              {p === "ALL" ? "All portals" : p}
             </button>
           ))}
         </div>
       </div>
 
-      {loading ? (
-        <div className="text-sm text-stone-500 animate-pulse">Loading tenders...</div>
-      ) : filtered.length === 0 ? (
-        <div className="card-elevated p-10 text-center space-y-1.5">
-          <div className="text-sm font-bold text-[#1F2421]">No matching tenders found</div>
-          <p className="text-xs text-stone-500">
+      <div className="panel overflow-x-auto">
+        {loading ? (
+          <div className="p-5 text-sm text-[#475569]">Loading tenders...</div>
+        ) : filtered.length === 0 ? (
+          <div className="p-6 text-sm text-[#475569]">
             {tenders.length === 0
-              ? "No government tenders have been published yet. Check back once an evaluation officer publishes a tender."
-              : "Try clearing your search or switching the portal filter."}
-          </p>
-        </div>
-      ) : (
-        <div className="grid gap-4">
-          {filtered.map((t) => {
-            const pct = t.eligibility?.match_percent ?? 0;
-            return (
-              <div key={t.id} className="card-elevated p-6 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="max-w-2xl">
-                    <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                      <span className="px-2 py-0.5 rounded bg-[#232624] text-white text-[10px] font-bold">
-                        {t.portal_name}
-                      </span>
-                      <span className="font-mono text-xs text-stone-500">
-                        {t.tender_ref}
-                      </span>
-                      <StatusBadge status={t.status} />
-                      <StatusBadge status={t.evaluation_method} />
-                    </div>
-                    <h2 className="text-lg font-extrabold text-[#1F2421]">
-                      {t.title}
-                    </h2>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      {t.department} · Est. Value: ₹{t.estimated_value_lakhs} Lakh · Deadline:{" "}
-                      {formatDate(t.submission_deadline)}
-                    </p>
-                  </div>
-
-                  {/* Pre-check match gauge */}
-                  <div className="bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 min-w-[160px] text-center">
-                    <div className="text-[11px] font-bold uppercase text-stone-400">
-                      Vault Eligibility Match
-                    </div>
-                    <div
-                      className={`text-2xl font-extrabold mt-0.5 ${
-                        pct >= 80
-                          ? "text-emerald-700"
-                          : pct >= 50
-                          ? "text-amber-700"
-                          : "text-red-600"
-                      }`}
+              ? "No government tenders have been published yet."
+              : "No tenders match your current search or filter."}
+          </div>
+        ) : (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Tender title</th>
+                <th>Department</th>
+                <th>Portal</th>
+                <th>Deadline</th>
+                <th>Status</th>
+                <th>Claim match</th>
+                <th>Official link</th>
+                <th>Bid</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((t) => (
+                <tr key={t.id}>
+                  <td className="font-mono text-xs whitespace-nowrap">{t.tender_ref}</td>
+                  <td>
+                    <div className="font-medium">{t.title}</div>
+                    {t.eligibility?.missing?.length ? (
+                      <div className="text-xs text-[#92400e] mt-1">
+                        Missing: {t.eligibility.missing.join(", ")}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="text-xs text-[#334155]">{t.department}</td>
+                  <td className="text-xs whitespace-nowrap">
+                    <div>{t.portal_name}</div>
+                    <div className="text-[#475569]">{t.evaluation_method}</div>
+                  </td>
+                  <td className="text-xs whitespace-nowrap">{formatDate(t.submission_deadline)}</td>
+                  <td>
+                    <StatusBadge status={t.status} />
+                  </td>
+                  <td className="text-xs tabular-nums whitespace-nowrap">
+                    {t.rules?.length ? `${t.eligibility?.match_percent ?? 0}%` : "No rules"}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <a
+                      href={t.official_apply_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-[#0f2942] underline"
                     >
-                      {pct}%
-                    </div>
-                    <div className="mt-1.5 h-1.5 rounded-full bg-stone-200 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${
-                          pct >= 80
-                            ? "bg-emerald-600"
-                            : pct >= 50
-                            ? "bg-amber-500"
-                            : "bg-red-500"
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
+                      Apply on {t.portal_name}
+                    </a>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {t.my_bid ? (
+                      <div className="space-y-1">
+                        <div className="text-xs font-mono">{formatINR(t.my_bid.quoted_price)}</div>
+                        <StatusBadge status={t.my_bid.status} label={t.my_bid.rank_label || undefined} />
+                      </div>
+                    ) : t.status === "EVALUATED" || t.status === "AWARDED" ? (
+                      <span className="text-xs text-[#475569]">Closed</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTender(t)}
+                        className="btn-primary text-xs px-2.5 py-1"
+                      >
+                        Submit bid
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
-                {t.eligibility?.missing?.length ? (
-                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 flex items-start gap-2 text-xs text-amber-900">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                    <div>
-                      <span className="font-bold">Missing / Expiring Gates: </span>
-                      {t.eligibility.missing.join(" · ")}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 flex items-center gap-2 text-xs text-stone-700 font-medium">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    {(t.rules?.length || 0) === 0
-                      ? "No rules published on this tender yet — officer confirmation pending."
-                      : "Vault has matching claimed documents (official PASS still requires live registry or officer verification)."}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
-                  <a
-                    href={t.official_apply_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-[#E85527] text-[#E85527] hover:bg-orange-50 text-xs font-bold transition-colors"
-                  >
-                    Apply on Official {t.portal_name} Portal
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-
-                  {t.my_bid ? (
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-stone-500">Your Bid: ₹{t.my_bid.quoted_price}</span>
-                      <StatusBadge
-                        status={t.my_bid.status}
-                        label={t.my_bid.rank_label || t.my_bid.status}
-                      />
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => setActiveTender(t)}
-                      className="btn-charcoal px-4 py-2 text-xs inline-flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" /> Record Bid for Verification
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Bid Modal */}
       {activeTender && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleBidSubmit}
-            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-stone-200"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-[#E85527]">
-                  {activeTender.tender_ref}
-                </div>
-                <h3 className="text-lg font-extrabold text-[#1F2421]">
-                  Submit Bid Packet for Verification
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTender(null)}
-                className="p-1.5 rounded-lg hover:bg-stone-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <div
+          className="fixed inset-0 z-50 bg-[#0f172a]/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bid-modal-title"
+        >
+          <form onSubmit={handleBidSubmit} className="bg-white border border-[#cbd5e1] rounded-md max-w-md w-full p-5 space-y-4 shadow-md">
+            <div className="space-y-1 border-b border-[#e2e8f0] pb-2.5">
+              <div className="font-mono text-xs text-[#475569]">{activeTender.tender_ref}</div>
+              <h3 id="bid-modal-title" className="text-base font-semibold text-[#0f172a]">
+                Submit bid
+              </h3>
             </div>
-            <p className="text-xs text-stone-500 bg-stone-50 p-3 rounded-lg border border-stone-200">
-              Note: Complete official bid submission on{" "}
-              <a
-                href={activeTender.official_apply_url}
-                target="_blank"
-                rel="noreferrer"
-                className="font-bold text-[#E85527] underline"
-              >
+            <div className="banner-neutral text-xs">
+              Complete your official bid on{" "}
+              <a href={activeTender.official_apply_url} target="_blank" rel="noreferrer" className="font-semibold underline text-[#0f2942]">
                 {activeTender.portal_name}
               </a>{" "}
-              first, then record your reference ID and quote here.
-            </p>
+              first, then record your reference and price here.
+            </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Quoted Price (₹ {activeTender.price_unit || "unit"}) *
+              <label htmlFor="b-price" className="field-label">
+                Quoted price (INR {activeTender.price_unit || "per unit"})
               </label>
               <input
+                id="b-price"
                 type="number"
                 step="0.01"
                 required
                 value={bidForm.quoted_price}
-                onChange={(e) =>
-                  setBidForm({ ...bidForm, quoted_price: e.target.value })
-                }
-                placeholder={
-                  activeTender.price_benchmark
-                    ? `Benchmark: ${activeTender.price_benchmark}`
-                    : "Enter quote"
-                }
-                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                onChange={(e) => setBidForm({ ...bidForm, quoted_price: e.target.value })}
+                className="field-input font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Official {activeTender.portal_name} Bid Reference ID
+              <label htmlFor="b-ref" className="field-label">
+                Official {activeTender.portal_name} bid reference ID (optional)
               </label>
               <input
+                id="b-ref"
                 value={bidForm.portal_bid_ref}
-                onChange={(e) =>
-                  setBidForm({ ...bidForm, portal_bid_ref: e.target.value })
-                }
-                placeholder="e.g. GEM-BID-2026-90821"
-                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                onChange={(e) => setBidForm({ ...bidForm, portal_bid_ref: e.target.value })}
+                className="field-input font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Claimed BIS Licence Number (optional — verified during evaluation)
+              <label htmlFor="b-bis" className="field-label">
+                Claimed BIS licence number (optional)
               </label>
               <input
+                id="b-bis"
                 value={bidForm.claimed_bis_licence}
-                onChange={(e) =>
-                  setBidForm({ ...bidForm, claimed_bis_licence: e.target.value })
-                }
-                placeholder="e.g. CM/L-9023411"
-                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm font-mono"
+                onChange={(e) => setBidForm({ ...bidForm, claimed_bis_licence: e.target.value })}
+                className="field-input font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Technical Proposal / Delivery Commitment
+              <label htmlFor="b-prop" className="field-label">
+                Technical proposal summary (optional)
               </label>
               <textarea
+                id="b-prop"
                 rows={3}
                 value={bidForm.technical_proposal}
-                onChange={(e) =>
-                  setBidForm({ ...bidForm, technical_proposal: e.target.value })
-                }
-                placeholder="Summarize delivery SLA, product grade, and quality assurance..."
-                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                onChange={(e) => setBidForm({ ...bidForm, technical_proposal: e.target.value })}
+                className="field-input"
               />
             </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTender(null)}
-                className="px-4 py-2 rounded-lg text-sm font-semibold text-stone-600 hover:bg-stone-100"
-              >
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setActiveTender(null)} className="btn-secondary">
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="btn-ember px-5 py-2 text-sm"
-              >
-                {submitting ? "Submitting..." : "Submit for Verification"}
+              <button type="submit" disabled={submitting} className="btn-primary">
+                {submitting ? "Submitting..." : "Submit bid"}
               </button>
             </div>
           </form>

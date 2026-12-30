@@ -22,7 +22,6 @@ async def verify_price_and_collusion(
     collusion_rule=None,
     mode: str = "live",
 ) -> List[VerifierResult]:
-    """Deterministic internal cross-bid comparison & benchmark check (no fake external screenshot)."""
     results: List[VerifierResult] = []
     if price_rule:
         bm = tender.price_benchmark

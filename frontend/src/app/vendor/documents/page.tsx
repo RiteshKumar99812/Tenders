@@ -1,28 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Download,
-  FileCheck2,
-  Trash2,
-  Upload,
-} from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiFetch, downloadProtectedFile, formatDate } from "@/lib/api";
 import { VendorDocument } from "@/lib/types";
 
 const DOC_TYPES = [
-  { value: "BIS_LICENCE", label: "BIS Licence (CM/L)" },
-  { value: "GST_CERT", label: "GST Certificate (REG-06)" },
-  { value: "MCA_INC", label: "MCA Incorporation / CIN" },
-  { value: "ISO_9001", label: "ISO 9001 Quality Certificate" },
-  { value: "MSME_UDYAM", label: "MSME / Udyam Registration" },
-  { value: "BALANCE_SHEET", label: "Audited Balance Sheet" },
-  { value: "EXPERIENCE_CERT", label: "Past Work Completion Cert" },
-  { value: "PAN", label: "PAN Card" },
+  { value: "BIS_LICENCE", label: "BIS licence" },
+  { value: "GST_CERT", label: "GST certificate" },
+  { value: "MCA_INC", label: "MCA incorporation certificate" },
+  { value: "ISO_9001", label: "ISO 9001 certificate" },
+  { value: "MSME_UDYAM", label: "MSME / Udyam registration" },
+  { value: "BALANCE_SHEET", label: "Audited balance sheet" },
+  { value: "EXPERIENCE_CERT", label: "Work completion certificate" },
+  { value: "PAN", label: "PAN card" },
 ];
 
 export default function VendorDocumentsPage() {
@@ -56,7 +47,7 @@ export default function VendorDocumentsPage() {
       const list = await apiFetch<VendorDocument[]>("/api/vendor/documents");
       setDocs(list);
     } catch (e: any) {
-      setErr(e.message || "Failed to load documents");
+      setErr(e.message || "Failed to load documents.");
     } finally {
       setLoading(false);
     }
@@ -69,7 +60,7 @@ export default function VendorDocumentsPage() {
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!file) {
-      setErr("Please attach a PDF, JPG, or PNG file.");
+      setErr("Attach a PDF, JPG, or PNG file.");
       return;
     }
     setSubmitting(true);
@@ -87,13 +78,13 @@ export default function VendorDocumentsPage() {
         body: fd,
       });
       setMsg(
-        `Uploaded "${created.title}". Please review and confirm extracted fields below. Status remains MANUAL_REQUIRED until verified by a real source or officer.`
+        `Uploaded "${created.title}". Review and confirm extracted fields below. Status remains Manual required until verified by a live source or officer.`
       );
       setForm({ doc_type: "BIS_LICENCE", title: "", doc_number: "", product_code: "", issue_date: "", expiry_date: "" });
       setFile(null);
       await loadDocs();
     } catch (error: any) {
-      setErr(error.message || "Upload failed");
+      setErr(error.message || "Upload failed.");
     } finally {
       setSubmitting(false);
     }
@@ -113,6 +104,7 @@ export default function VendorDocumentsPage() {
   async function handleConfirmSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!confirmDoc) return;
+    setErr("");
     try {
       await apiFetch(`/api/vendor/documents/${confirmDoc.id}/confirm`, {
         method: "POST",
@@ -125,145 +117,225 @@ export default function VendorDocumentsPage() {
         }),
       });
       setConfirmDoc(null);
-      setMsg("Confirmed extracted metadata (still treated as a claim until verified on registry or by officer).");
+      setMsg("Extracted fields confirmed. Values remain claims until verified against a registry or by an officer.");
       await loadDocs();
     } catch (e: any) {
-      setErr(e.message || "Confirmation failed");
+      setErr(e.message || "Confirmation failed.");
     }
   }
 
   async function handleDelete(id: number) {
-    await apiFetch(`/api/vendor/documents/${id}`, { method: "DELETE" });
-    await loadDocs();
+    setErr("");
+    try {
+      await apiFetch(`/api/vendor/documents/${id}`, { method: "DELETE" });
+      await loadDocs();
+    } catch (e: any) {
+      setErr(e.message || "Delete failed.");
+    }
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="text-xs font-bold uppercase tracking-widest text-[#E85527]">
-          Protected Document Vault & Expiry Tracker
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2421]">
-          Upload, Extract & Confirm
-        </h1>
-        <p className="text-sm text-stone-500 mt-1">
-          Accepts PDF, JPG, or PNG only (max 10 MB). Vendor-typed values are recorded as claims — never proof — until verified by a live registry or named officer.
+      <div className="border-b border-[#e2e8f0] pb-4">
+        <h1 className="text-[22px] font-semibold text-[#0f172a]">Documents</h1>
+        <p className="text-sm text-[#475569] mt-0.5">
+          Upload PDF, JPG, or PNG files (maximum 10 MB). Vendor-entered values are treated as claims, not proof.
         </p>
       </div>
 
-      <form onSubmit={handleUpload} className="card-elevated p-6 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-bold text-[#1F2421]">
-          <Upload className="w-4 h-4 text-[#E85527]" />
-          Upload Compliance Document (PDF / JPG / PNG)
-        </div>
-        {msg && <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">{msg}</div>}
-        {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5">{err}</div>}
+      {msg && <div className="banner-pass" role="status">{msg}</div>}
+      {err && <div className="banner-error" role="alert">{err}</div>}
+
+      <form onSubmit={handleUpload} className="panel p-5 space-y-4">
+        <h2 className="text-base font-semibold text-[#0f172a]">Upload document</h2>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <select value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm">
-            {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
-          <input required placeholder="Document Title *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-          <input placeholder="Claimed Doc No. (optional)" value={form.doc_number} onChange={(e) => setForm({ ...form, doc_number: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-          <input placeholder="Claimed IS / Scope Code" value={form.product_code} onChange={(e) => setForm({ ...form, product_code: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-          <input type="date" value={form.issue_date} onChange={(e) => setForm({ ...form, issue_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" title="Claimed Issue Date" />
-          <input type="date" value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" title="Claimed Expiry Date" />
+          <div>
+            <label htmlFor="d-type" className="field-label">Document type</label>
+            <select id="d-type" value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })} className="field-input">
+              {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="d-title" className="field-label">Document title</label>
+            <input id="d-title" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="field-input" />
+          </div>
+          <div>
+            <label htmlFor="d-num" className="field-label">Claimed document number (optional)</label>
+            <input id="d-num" value={form.doc_number} onChange={(e) => setForm({ ...form, doc_number: e.target.value })} className="field-input font-mono" />
+          </div>
+          <div>
+            <label htmlFor="d-code" className="field-label">IS / scope code (optional)</label>
+            <input id="d-code" value={form.product_code} onChange={(e) => setForm({ ...form, product_code: e.target.value })} className="field-input" />
+          </div>
+          <div>
+            <label htmlFor="d-issue" className="field-label">Claimed issue date (optional)</label>
+            <input id="d-issue" type="date" value={form.issue_date} onChange={(e) => setForm({ ...form, issue_date: e.target.value })} className="field-input" />
+          </div>
+          <div>
+            <label htmlFor="d-exp" className="field-label">Claimed expiry date (optional)</label>
+            <input id="d-exp" type="date" value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} className="field-input" />
+          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <input type="file" required accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-stone-200 file:text-stone-800 file:font-semibold" />
-          <button type="submit" disabled={submitting} className="btn-ember px-5 py-2.5 text-sm">
-            {submitting ? "Uploading & Extracting..." : "Upload & Extract Metadata"}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div>
+            <label htmlFor="d-file" className="field-label">File (PDF, JPG, or PNG)</label>
+            <input
+              id="d-file"
+              type="file"
+              required
+              accept=".pdf,.jpg,.jpeg,.png"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              className="text-sm text-[#334155]"
+            />
+          </div>
+          <button type="submit" disabled={submitting} className="btn-primary">
+            {submitting ? "Uploading..." : "Upload document"}
           </button>
         </div>
       </form>
 
-      <div className="card-elevated overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-200 flex items-center gap-2 font-bold text-sm text-[#1F2421]">
-          <FileCheck2 className="w-4 h-4 text-[#E85527]" />
-          Stored Documents ({docs.length})
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-[#0f172a]">
+          Uploaded documents ({docs.length})
+        </h2>
+        <div className="panel overflow-x-auto">
+          {loading ? (
+            <div className="p-5 text-sm text-[#475569]">Loading documents...</div>
+          ) : docs.length === 0 ? (
+            <div className="p-6 text-sm text-[#475569]">No documents uploaded yet.</div>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Document</th>
+                  <th>Claimed number</th>
+                  <th>Extracted number</th>
+                  <th>Expiry date</th>
+                  <th>Status</th>
+                  <th>Confirmation</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id}>
+                    <td>
+                      <div className="font-medium">{d.title}</div>
+                      <div className="text-xs text-[#475569]">
+                        {d.doc_type.replace(/_/g, " ")}
+                        {d.ocr_used ? " (OCR)" : ""}
+                      </div>
+                      {d.ai_fallback_used && (
+                        <div className="mt-1 text-xs font-semibold text-[#92400e] bg-[#fffbeb] border border-[#fde68a] rounded px-1.5 py-0.5 inline-block">
+                          Local fallback used: {d.ai_error || "AI unavailable"}
+                        </div>
+                      )}
+                    </td>
+                    <td className="font-mono text-xs">{d.doc_number || "—"}</td>
+                    <td className="font-mono text-xs">{d.extracted_doc_number || "—"}</td>
+                    <td className="text-xs whitespace-nowrap">
+                      <div>{formatDate(d.expiry_date || d.extracted_expiry_date)}</div>
+                      {d.days_remaining !== null && d.days_remaining !== undefined && (
+                        <div
+                          className={
+                            d.days_remaining < 0
+                              ? "text-[#991b1b] font-semibold"
+                              : d.days_remaining <= 60
+                              ? "text-[#92400e] font-semibold"
+                              : "text-[#166534]"
+                          }
+                        >
+                          {d.days_remaining < 0
+                            ? `Expired ${Math.abs(d.days_remaining)}d ago`
+                            : `${d.days_remaining}d left`}
+                        </div>
+                      )}
+                    </td>
+                    <td className="space-y-1">
+                      <StatusBadge status={d.status} />
+                      {d.is_simulated && (
+                        <div className="text-xs font-bold text-[#991b1b]">SIMULATED</div>
+                      )}
+                    </td>
+                    <td className="text-xs whitespace-nowrap">
+                      {d.vendor_confirmed ? (
+                        <span className="text-[#166534] font-semibold">Confirmed</span>
+                      ) : (
+                        <span className="text-[#92400e] font-semibold">Needs confirmation</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!d.vendor_confirmed && (
+                          <button type="button" onClick={() => openConfirm(d)} className="btn-secondary text-xs px-2.5 py-1">
+                            Confirm fields
+                          </button>
+                        )}
+                        {d.file_download_url && (
+                          <button
+                            type="button"
+                            onClick={() => downloadProtectedFile(d.file_download_url!, d.original_filename || `doc_${d.id}`)}
+                            className="btn-secondary text-xs px-2.5 py-1"
+                          >
+                            Download
+                          </button>
+                        )}
+                        <button type="button" onClick={() => handleDelete(d.id)} className="btn-danger text-xs px-2.5 py-1">
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
-        {loading ? (
-          <div className="p-6 text-sm text-stone-500">Loading documents...</div>
-        ) : docs.length === 0 ? (
-          <div className="p-8 text-center text-sm text-stone-500">No documents uploaded yet.</div>
-        ) : (
-          <div className="divide-y divide-stone-200">
-            {docs.map((d) => (
-              <div key={d.id} className="p-5 flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1.5 max-w-2xl">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-[#1F2421]">{d.title}</span>
-                    <StatusBadge status={d.status} />
-                    {d.is_simulated && (
-                      <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold">SIMULATED</span>
-                    )}
-                    {d.vendor_confirmed ? (
-                      <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Fields Confirmed
-                      </span>
-                    ) : (
-                      <span className="text-[11px] font-semibold text-amber-700">Needs Vendor Confirmation</span>
-                    )}
-                  </div>
-                  {d.ai_fallback_used && (
-                    <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5">
-                      <AlertTriangle className="w-3 h-3" /> Local fallback used ({d.ai_error || "GEMINI_API_KEY not set"})
-                    </div>
-                  )}
-                  <div className="text-xs text-stone-600">
-                    Claimed No: <span className="font-mono">{d.doc_number || "-"}</span> · Extracted No: <span className="font-mono">{d.extracted_doc_number || "-"}</span>
-                    {d.ocr_used && <span className="ml-2 px-1.5 py-0.5 rounded bg-stone-100 text-[10px] font-bold">OCR</span>}
-                  </div>
-                  <div className="text-xs text-stone-500 flex items-center gap-2">
-                    <span>Expiry: {formatDate(d.expiry_date || d.extracted_expiry_date)}</span>
-                    {d.days_remaining !== null && d.days_remaining !== undefined && (
-                      <span className={`inline-flex items-center gap-1 font-semibold ${d.days_remaining < 0 ? "text-red-600" : d.days_remaining <= 60 ? "text-amber-700" : "text-emerald-700"}`}>
-                        <Clock className="w-3 h-3" />
-                        {d.days_remaining < 0 ? `Expired ${Math.abs(d.days_remaining)}d ago` : `${d.days_remaining}d left`}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {!d.vendor_confirmed && (
-                    <button onClick={() => openConfirm(d)} className="btn-charcoal px-3 py-1.5 text-xs">
-                      Confirm Extracted Fields
-                    </button>
-                  )}
-                  {d.file_download_url && (
-                    <button
-                      onClick={() => downloadProtectedFile(d.file_download_url!, d.original_filename || `doc_${d.id}`)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-xs font-semibold text-stone-700"
-                    >
-                      <Download className="w-3.5 h-3.5" /> File
-                    </button>
-                  )}
-                  <button onClick={() => handleDelete(d.id)} className="p-1.5 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      </section>
 
       {confirmDoc && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleConfirmSubmit} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-3 shadow-2xl border border-stone-200">
-            <h3 className="text-lg font-extrabold text-[#1F2421]">Confirm Extracted Fields</h3>
-            <p className="text-xs text-stone-500">
-              Review what AI extracted from <strong>{confirmDoc.original_filename}</strong>. Confirmed fields remain claims until verified against a live registry or by an officer.
+        <div
+          className="fixed inset-0 z-50 bg-[#0f172a]/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-doc-title"
+        >
+          <form onSubmit={handleConfirmSubmit} className="bg-white border border-[#cbd5e1] rounded-md max-w-md w-full p-5 space-y-3 shadow-md">
+            <h3 id="confirm-doc-title" className="text-base font-semibold text-[#0f172a]">
+              Confirm extracted fields
+            </h3>
+            <p className="text-xs text-[#475569]">
+              Review values extracted from <strong>{confirmDoc.original_filename}</strong>. Confirmed values remain claims until verified on a registry or by an officer.
             </p>
-            <input placeholder="Document Number" value={confirmForm.doc_number} onChange={(e) => setConfirmForm({ ...confirmForm, doc_number: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-            <input placeholder="Issuing Authority" value={confirmForm.issuing_authority} onChange={(e) => setConfirmForm({ ...confirmForm, issuing_authority: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-            <input placeholder="Product / IS Code" value={confirmForm.product_code} onChange={(e) => setConfirmForm({ ...confirmForm, product_code: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-            <div className="grid grid-cols-2 gap-2">
-              <input type="date" value={confirmForm.issue_date} onChange={(e) => setConfirmForm({ ...confirmForm, issue_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
-              <input type="date" value={confirmForm.expiry_date} onChange={(e) => setConfirmForm({ ...confirmForm, expiry_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+            <div>
+              <label htmlFor="c-num" className="field-label">Document number</label>
+              <input id="c-num" value={confirmForm.doc_number} onChange={(e) => setConfirmForm({ ...confirmForm, doc_number: e.target.value })} className="field-input font-mono" />
+            </div>
+            <div>
+              <label htmlFor="c-auth" className="field-label">Issuing authority</label>
+              <input id="c-auth" value={confirmForm.issuing_authority} onChange={(e) => setConfirmForm({ ...confirmForm, issuing_authority: e.target.value })} className="field-input" />
+            </div>
+            <div>
+              <label htmlFor="c-code" className="field-label">Product / IS code</label>
+              <input id="c-code" value={confirmForm.product_code} onChange={(e) => setConfirmForm({ ...confirmForm, product_code: e.target.value })} className="field-input" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="c-issue" className="field-label">Issue date</label>
+                <input id="c-issue" type="date" value={confirmForm.issue_date} onChange={(e) => setConfirmForm({ ...confirmForm, issue_date: e.target.value })} className="field-input" />
+              </div>
+              <div>
+                <label htmlFor="c-exp" className="field-label">Expiry date</label>
+                <input id="c-exp" type="date" value={confirmForm.expiry_date} onChange={(e) => setConfirmForm({ ...confirmForm, expiry_date: e.target.value })} className="field-input" />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setConfirmDoc(null)} className="px-4 py-2 text-xs font-semibold text-stone-600">Cancel</button>
-              <button type="submit" className="btn-ember px-4 py-2 text-xs">Confirm Fields</button>
+              <button type="button" onClick={() => setConfirmDoc(null)} className="btn-secondary">
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary">
+                Confirm fields
+              </button>
             </div>
           </form>
         </div>

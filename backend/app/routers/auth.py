@@ -49,7 +49,6 @@ def _utc_aware(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
-# --- 1. Vendor Email OTP Signup (PendingSignup) ---
 @router.post("/auth/signup/request-otp", status_code=status.HTTP_202_ACCEPTED)
 def signup_request_otp(
     payload: schemas.VendorSignupRequestOTP,
@@ -60,7 +59,6 @@ def signup_request_otp(
     rate_limiter.check("signup_otp", ip, max_requests=8, window_seconds=300)
     email = payload.email.strip().lower()
 
-    # Always return identical response to prevent account enumeration
     existing_user = db.query(models.User).filter(models.User.email == email).first()
     if existing_user:
         return GENERIC_OTP_MSG
@@ -197,7 +195,6 @@ def signup_verify_otp(
         db.commit()
         raise invalid_exc
 
-    # Create verified VENDOR user (never GOVT_OFFICER!)
     user = models.User(
         email=pending.email,
         password=pending.password_hash,
@@ -242,7 +239,6 @@ def signup_verify_otp(
     return _build_token_response(user, token, sess.token_id)
 
 
-# --- 2. Forgot & Reset Password ---
 @router.post("/auth/forgot-password", status_code=status.HTTP_202_ACCEPTED)
 def forgot_password(
     payload: schemas.ForgotPasswordRequest,
@@ -327,7 +323,6 @@ def reset_password(
     user.password = utils.Hash(payload.new_password)
     user.failed_login_count = 0
     rec.used_at = now
-    # Revoke all existing sessions on password reset
     db.query(models.UserSession).filter(
         models.UserSession.user_id == user.id,
         models.UserSession.revoked_at.is_(None),
@@ -337,7 +332,6 @@ def reset_password(
     return {"message": "Password updated successfully. Please sign in again."}
 
 
-# --- 3. Standard OAuth2 /login & Role-Isolated /auth/portal-login ---
 @router.post("/login", response_model=schemas.Token)
 def login(
     request: Request,
@@ -376,7 +370,6 @@ async def portal_login(
     email = payload.email.strip().lower()
     user = db.query(models.User).filter(models.User.email == email).first()
 
-    # Check optional reCAPTCHA after threshold failed logins
     if user and user.failed_login_count >= settings.login_recaptcha_threshold and settings.recaptcha_secret_key:
         ok = await verify_recaptcha_if_configured(payload.recaptcha_token, ip)
         if not ok:
@@ -427,7 +420,6 @@ def login_config():
     }
 
 
-# --- 4. Session Management & Revocation ---
 @router.post("/auth/logout")
 def logout(
     pair=Depends(oauth2.get_current_user_and_session),

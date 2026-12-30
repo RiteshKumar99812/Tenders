@@ -8,11 +8,6 @@ logger = logging.getLogger("tenderlens.email")
 
 
 def send_email(to_email: str, subject: str, body_text: str, *, log_body_on_local: bool = False) -> Tuple[bool, str]:
-    """
-    Sends an email via SMTP when configured.
-    Never logs OTPs or reset codes outside ENV=local.
-    Returns (sent_ok, detail_message).
-    """
     if settings.smtp_host and settings.smtp_user and settings.smtp_password:
         try:
             msg = EmailMessage()
@@ -35,6 +30,5 @@ def send_email(to_email: str, subject: str, body_text: str, *, log_body_on_local
         logger.warning("[LOCAL DEV EMAIL] To=%s | Subject=%s\n%s", to_email, subject, body_text)
         return True, "logged_local_dev"
 
-    # Never log sensitive body outside local dev
     logger.warning("Email not sent (SMTP not configured): To=%s | Subject=%s", to_email, subject)
     return False, "smtp_not_configured"

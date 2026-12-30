@@ -1,12 +1,3 @@
-"""
-TenderLens backend test suite.
-
-SAFETY RULE:
-Tests run strictly against a SEPARATE PostgreSQL test database specified via
-`TEST_DATABASE_URL` (e.g. `postgresql+psycopg2://postgres:PASSWORD@localhost:5432/tenderlens_test`).
-SQLite and the main `DATABASE_URL` database are explicitly refused so your main
-database can NEVER be dropped or modified by tests.
-"""
 import asyncio
 import os
 import re
@@ -77,7 +68,6 @@ from app.services.verifiers.gst import verify_gstin
 
 @pytest.fixture(autouse=True)
 def reset_test_db():
-    # Double-check engine URL is strictly the separate test database
     db_name = engine.url.database or ""
     assert "test" in db_name.lower(), f"Safety abort: refusing to reset database '{db_name}'"
     rate_limiter.reset_all()
@@ -165,7 +155,6 @@ def test_otp_signup_session_revocation_and_role_isolation(monkeypatch):
     token = ok.json()["access_token"]
     hdr = {"Authorization": f"Bearer {token}"}
 
-    # Session list & revoke
     sessions = client.get("/auth/sessions", headers=hdr)
     assert sessions.status_code == 200 and len(sessions.json()) == 1
 
@@ -239,7 +228,6 @@ def test_checklist_confirmation_gate_and_override():
     ).json()
     client.post(f"/api/tenders/{t['id']}/bids", headers=vhdr, json={"quoted_price": 100.0})
 
-    # Move deadline to yesterday so evaluation deadline gate passes (while checklist gate still blocks)
     db = SessionLocal()
     t_row = db.query(models.Tender).filter(models.Tender.id == t["id"]).first()
     t_row.submission_deadline = date.today() - timedelta(days=1)
@@ -337,7 +325,6 @@ def test_public_vendor_profile_auth_and_redaction():
     db.close()
 
     client = TestClient(app)
-    # 1. Anonymous request MUST return 401
     assert client.get(f"/api/vendor/public/{vp1.id}").status_code == 401
 
     owner_tok = client.post("/auth/portal-login", json={"email": "owner@example.com", "password": "StrongPassword1!", "portal": "VENDOR"}).json()["access_token"]
@@ -346,7 +333,6 @@ def test_public_vendor_profile_auth_and_redaction():
 
     sensitive_keys = {"pan", "contact_phone", "gstin", "registered_address", "directors", "annual_turnover_lakhs"}
 
-    # 2. Other vendor sees redacted profile & NO doc_number
     rv = client.get(f"/api/vendor/public/{vp1.id}", headers={"Authorization": f"Bearer {viewer_tok}"})
     assert rv.status_code == 200
     assert rv.json()["is_redacted"] is True
@@ -354,14 +340,12 @@ def test_public_vendor_profile_auth_and_redaction():
         assert k not in rv.json()["profile"]
     assert "doc_number" not in rv.json()["verified_credentials"][0]
 
-    # 3. Owner sees all sensitive fields & doc_number
     ro = client.get(f"/api/vendor/public/{vp1.id}", headers={"Authorization": f"Bearer {owner_tok}"})
     assert ro.status_code == 200 and ro.json()["is_redacted"] is False
     for k in sensitive_keys:
         assert k in ro.json()["profile"]
     assert ro.json()["verified_credentials"][0]["doc_number"] == "CM/L-9988776"
 
-    # 4. Officer sees all sensitive fields & doc_number
     rg = client.get(f"/api/vendor/public/{vp1.id}", headers={"Authorization": f"Bearer {officer_tok}"})
     assert rg.status_code == 200 and rg.json()["is_redacted"] is False
     for k in sensitive_keys:
@@ -377,7 +361,6 @@ def test_bid_and_evaluation_deadline_and_status_gates():
     vtok = client.post("/auth/portal-login", json={"email": "bidder1@example.com", "password": "StrongPassword1!", "portal": "VENDOR"}).json()["access_token"]
     ohdr, vhdr = {"Authorization": f"Bearer {otok}"}, {"Authorization": f"Bearer {vtok}"}
 
-    # Tender with NO deadline cannot be evaluated
     t_nodl = client.post(
         "/api/tenders/",
         headers=ohdr,
@@ -387,7 +370,6 @@ def test_bid_and_evaluation_deadline_and_status_gates():
     client.post(f"/api/tenders/{t_nodl['id']}/bids", headers=vhdr, json={"quoted_price": 100.0})
     assert client.post(f"/api/evaluation/tenders/{t_nodl['id']}/run", headers=ohdr).status_code == 409
 
-    # Tender with FUTURE deadline accepts bids, blocks evaluation
     t_fut = client.post(
         "/api/tenders/",
         headers=ohdr,
@@ -397,7 +379,6 @@ def test_bid_and_evaluation_deadline_and_status_gates():
     assert client.post(f"/api/tenders/{t_fut['id']}/bids", headers=vhdr, json={"quoted_price": 120.0}).status_code == 201
     assert client.post(f"/api/evaluation/tenders/{t_fut['id']}/run", headers=ohdr).status_code == 409
 
-    # Tender with TODAY deadline also blocks evaluation ("only after the deadline")
     db = SessionLocal()
     row = db.query(models.Tender).filter(models.Tender.id == t_fut["id"]).first()
     row.submission_deadline = date.today()
@@ -405,7 +386,6 @@ def test_bid_and_evaluation_deadline_and_status_gates():
     db.close()
     assert client.post(f"/api/evaluation/tenders/{t_fut['id']}/run", headers=ohdr).status_code == 409
 
-    # Tender with PAST deadline rejects new bids (400) and allows evaluation (200)
     _create_vendor("late@example.com", name="Late Bidder")
     ltok = client.post("/auth/portal-login", json={"email": "late@example.com", "password": "StrongPassword1!", "portal": "VENDOR"}).json()["access_token"]
     lhdr = {"Authorization": f"Bearer {ltok}"}
@@ -417,7 +397,6 @@ def test_bid_and_evaluation_deadline_and_status_gates():
     assert client.post(f"/api/tenders/{t_fut['id']}/bids", headers=lhdr, json={"quoted_price": 90.0}).status_code == 400
     assert client.post(f"/api/evaluation/tenders/{t_fut['id']}/run", headers=ohdr).status_code == 200
 
-    # EVALUATED and AWARDED tenders reject bids (409)
     assert client.post(f"/api/tenders/{t_fut['id']}/bids", headers=lhdr, json={"quoted_price": 85.0}).status_code == 409
     db = SessionLocal()
     row = db.query(models.Tender).filter(models.Tender.id == t_fut["id"]).first()
@@ -450,12 +429,10 @@ def test_public_tender_apis_hide_internal_fields():
     db.close()
 
     hidden = ("ai_summary", "ai_error", "awarded_bid_id")
-    # Anonymous GET / and GET /{id}
     for resp in (client.get("/api/tenders/").json()[0], client.get(f"/api/tenders/{t['id']}").json()):
         for field in hidden:
             assert field not in resp
 
-    # Vendor GET /, GET /{id}, and GET /vendor/discover
     for resp in (
         client.get("/api/tenders/", headers=vhdr).json()[0],
         client.get(f"/api/tenders/{t['id']}", headers=vhdr).json(),
@@ -464,7 +441,6 @@ def test_public_tender_apis_hide_internal_fields():
         for field in hidden:
             assert field not in resp
 
-    # Officer GET / and GET /{id} DO include internal fields
     for resp in (client.get("/api/tenders/", headers=ohdr).json()[0], client.get(f"/api/tenders/{t['id']}", headers=ohdr).json()):
         for field in hidden:
             assert field in resp

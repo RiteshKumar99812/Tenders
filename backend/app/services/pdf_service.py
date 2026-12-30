@@ -9,11 +9,6 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 
 def extract_text_with_ocr(file_path: str) -> Tuple[str, bool]:
-    """
-    Extracts text from PDF (via PyMuPDF) or images. Falls back to OCR (pytesseract)
-    for scanned PDFs/images when Tesseract is installed.
-    Returns (extracted_text, ocr_used).
-    """
     path = Path(file_path)
     if not path.exists():
         return "", False
@@ -67,7 +62,6 @@ def extract_text_from_file(file_path: str) -> str:
 
 
 def generate_evaluation_pdf(tender, bids: List, rules: List) -> bytes:
-    """Builds a formal TenderLens Evaluation Audit Report PDF with SIMULATED warning banner if demo mode."""
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,

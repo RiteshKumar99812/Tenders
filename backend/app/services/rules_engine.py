@@ -2,16 +2,6 @@ from typing import Dict, List
 
 
 def evaluate_and_rank_bids(tender, bids: List, rules: List) -> None:
-    """
-    Deterministic compliance & ranking engine (L1 / QCBS).
-    NO LLM logic runs here.
-    Rules enforced:
-      - `PASS` counts strictly when verified by real source or named officer confirmation.
-      - Any mandatory `FAIL` -> DISQUALIFIED.
-      - Any `FLAGGED` -> FLAGGED.
-      - Any `MANUAL_REQUIRED` -> MANUAL_REVIEW (NEVER silently auto-qualified!).
-      - Only bids with all mandatory checks PASS (and no flags/manual holds) -> QUALIFIED.
-    """
     rule_map: Dict[int, object] = {r.id: r for r in rules}
     qualified_bids = []
 

@@ -1,4 +1,3 @@
-"""Standalone daily job to scan document expiries and dispatch deduplicated in-app + email alerts."""
 import sys
 from pathlib import Path
 

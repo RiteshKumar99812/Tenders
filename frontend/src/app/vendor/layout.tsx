@@ -3,16 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  Bell,
-  Briefcase,
-  FileCheck2,
-  Laptop,
-  LayoutDashboard,
-  LogOut,
-  Search,
-  UserCircle2,
-} from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ProtectedPortal } from "@/components/ProtectedPortal";
 import { apiFetch } from "@/lib/api";
@@ -26,6 +16,7 @@ export default function VendorLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [unread, setUnread] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     if (pathname === "/vendor/login") return;
@@ -34,105 +25,103 @@ export default function VendorLayout({
       .catch(() => {});
   }, [pathname]);
 
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
   if (pathname === "/vendor/login") {
     return <>{children}</>;
   }
 
   const nav = [
-    { href: "/vendor/dashboard", label: "Overview", icon: LayoutDashboard },
-    { href: "/vendor/documents", label: "Document Vault", icon: FileCheck2 },
-    { href: "/vendor/tenders", label: "Discover Tenders", icon: Search },
-    { href: "/vendor/profile", label: "Vendor Profile", icon: UserCircle2 },
+    { href: "/vendor/dashboard", label: "Overview" },
+    { href: "/vendor/documents", label: "Documents" },
+    { href: "/vendor/tenders", label: "Tenders" },
+    { href: "/vendor/profile", label: "Vendor profile" },
     {
       href: "/vendor/notifications",
-      label: "Expiry Alerts",
-      icon: Bell,
-      badge: unread,
+      label: unread > 0 ? `Expiry alerts (${unread})` : "Expiry alerts",
     },
-    { href: "/vendor/sessions", label: "Active Sessions", icon: Laptop },
+    { href: "/vendor/sessions", label: "Active sessions" },
   ];
+
+  async function handleSignOut() {
+    await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
+    clearSession();
+    router.push("/vendor/login");
+  }
 
   return (
     <ProtectedPortal role="VENDOR">
       {(session) => (
-        <div className="min-h-screen flex bg-[#F4F4F1]">
-          <aside className="w-64 shrink-0 bg-[#232624] text-white flex flex-col justify-between p-5 hidden md:flex">
-            <div>
-              <Logo dark href="/vendor/dashboard" subtitle="Vendor Portal" />
-              <div className="mt-8 space-y-1">
+        <div className="min-h-screen bg-white flex flex-col">
+          <header className="border-b border-[#cbd5e1] bg-white sticky top-0 z-30">
+            <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  aria-expanded={menuOpen}
+                  aria-controls="vendor-sidebar-nav"
+                  className="md:hidden btn-secondary text-xs px-2.5 py-1.5"
+                >
+                  {menuOpen ? "Close" : "Menu"}
+                </button>
+                <Logo href="/vendor/dashboard" subtitle="Vendor portal" />
+              </div>
+              <div className="flex items-center gap-3 text-xs sm:text-sm">
+                <span className="hidden sm:inline text-[#334155]">
+                  {session.full_name || session.email}
+                </span>
+                <button type="button" onClick={handleSignOut} className="btn-secondary text-xs py-1.5 px-3">
+                  Sign out
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <div className="flex-1 flex">
+            <aside
+              id="vendor-sidebar-nav"
+              className={`${
+                menuOpen ? "block fixed inset-x-0 top-14 z-20 border-b border-[#cbd5e1]" : "hidden"
+              } md:block md:static md:w-56 shrink-0 bg-[#f8fafc] md:border-r border-[#e2e8f0] p-3`}
+            >
+              <nav aria-label="Vendor navigation" className="space-y-0.5">
                 {nav.map((item) => {
-                  const Icon = item.icon;
                   const active = pathname === item.href;
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
-                      className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      aria-current={active ? "page" : undefined}
+                      className={`block px-3 py-2 rounded text-sm font-medium ${
                         active
-                          ? "bg-[#E85527] text-white shadow-sm"
-                          : "text-stone-300 hover:bg-white/10 hover:text-white"
+                          ? "bg-[#0f2942] text-white"
+                          : "text-[#334155] hover:bg-[#e2e8f0]/60 hover:text-[#0f172a]"
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2.5">
-                        <Icon className="w-4 h-4" />
-                        {item.label}
-                      </span>
-                      {item.badge ? (
-                        <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-white text-[#C9441B]">
-                          {item.badge}
-                        </span>
-                      ) : null}
+                      {item.label}
                     </Link>
                   );
                 })}
-              </div>
+              </nav>
               {session.vendor_profile_id && (
-                <Link
-                  href={`/vendors/${session.vendor_profile_id}`}
-                  className="mt-6 flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/15 text-xs text-stone-300 hover:bg-white/10"
-                >
-                  <Briefcase className="w-3.5 h-3.5 text-[#F17A53]" />
-                  View Public Profile
-                </Link>
+                <div className="mt-4 pt-3 border-t border-[#e2e8f0]">
+                  <Link
+                    href={`/vendors/${session.vendor_profile_id}`}
+                    className="block px-3 py-1.5 text-xs font-semibold text-[#0f2942] underline"
+                  >
+                    View public profile
+                  </Link>
+                </div>
               )}
-            </div>
-
-            <div className="pt-4 border-t border-white/10">
-              <div className="text-xs font-semibold text-white truncate">
-                {session.full_name || "Vendor User"}
-              </div>
-              <div className="text-[11px] text-stone-400 truncate mb-3">
+              <div className="mt-4 pt-3 border-t border-[#e2e8f0] px-3 text-xs text-[#475569] break-all">
                 {session.email}
               </div>
-              <button
-                onClick={async () => {
-                  await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
-                  clearSession();
-                  router.push("/vendor/login");
-                }}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold"
-              >
-                <LogOut className="w-3.5 h-3.5" /> Sign Out
-              </button>
-            </div>
-          </aside>
+            </aside>
 
-          <div className="flex-1 flex flex-col min-w-0">
-            <header className="md:hidden bg-[#232624] text-white px-4 py-3 flex items-center justify-between">
-              <Logo dark href="/vendor/dashboard" />
-              <div className="flex items-center gap-2 text-xs">
-                <Link href="/vendor/documents" className="px-2 py-1 rounded bg-white/10">
-                  Vault
-                </Link>
-                <Link href="/vendor/tenders" className="px-2 py-1 rounded bg-white/10">
-                  Tenders
-                </Link>
-                <Link href="/vendor/profile" className="px-2 py-1 rounded bg-white/10">
-                  Profile
-                </Link>
-              </div>
-            </header>
-            <main className="flex-1 p-5 sm:p-8 max-w-6xl w-full mx-auto">
+            <main id="main-content" className="flex-1 min-w-0 p-4 sm:p-6 max-w-6xl w-full">
               {children}
             </main>
           </div>

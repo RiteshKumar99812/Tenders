@@ -23,7 +23,7 @@ class User(Base):
     password = Column(String(255), nullable=False)
     full_name = Column(String(200), nullable=False, default="")
     phone_number = Column(String(50), nullable=True)
-    role = Column(String(30), nullable=False, default="VENDOR")  # "VENDOR" | "GOVT_OFFICER"
+    role = Column(String(30), nullable=False, default="VENDOR")
     department = Column(String(200), nullable=True)
     officer_id = Column(String(100), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
@@ -83,7 +83,7 @@ class UserSession(Base):
 
     id = Column(Integer, primary_key=True, index=True, nullable=False)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    token_id = Column(String(64), nullable=False, unique=True, index=True)  # JWT jti
+    token_id = Column(String(64), nullable=False, unique=True, index=True)
     ip_address = Column(String(100), nullable=True)
     user_agent = Column(String(400), nullable=True)
     device_fingerprint = Column(String(128), nullable=True, index=True)
@@ -136,14 +136,12 @@ class VendorDocument(Base):
     id = Column(Integer, primary_key=True, index=True, nullable=False)
     vendor_id = Column(Integer, ForeignKey("vendor_profiles.id", ondelete="CASCADE"), nullable=False)
     doc_type = Column(String(80), nullable=False)
-    # Vendor-typed claims (NOT treated as proof)
     doc_number = Column(String(120), nullable=True)
     title = Column(String(255), nullable=False)
     issuing_authority = Column(String(200), nullable=True)
     product_code = Column(String(100), nullable=True)
     issue_date = Column(Date, nullable=True)
     expiry_date = Column(Date, nullable=True)
-    # AI-extracted values (pending vendor confirmation)
     extracted_doc_number = Column(String(120), nullable=True)
     extracted_authority = Column(String(200), nullable=True)
     extracted_product_code = Column(String(100), nullable=True)
@@ -151,14 +149,12 @@ class VendorDocument(Base):
     extracted_expiry_date = Column(Date, nullable=True)
     vendor_confirmed = Column(Boolean, nullable=False, default=False)
     vendor_confirmed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    # File metadata
     file_path = Column(String(500), nullable=True)
     original_filename = Column(String(255), nullable=True)
     mime_type = Column(String(100), nullable=True)
     file_size_bytes = Column(Integer, nullable=True)
     extracted_text = Column(Text, nullable=True)
     ocr_used = Column(Boolean, nullable=False, default=False)
-    # Verification outcome — PASS ONLY from real source or named officer!
     status = Column(String(40), nullable=False, default="MANUAL_REQUIRED")
     verification_notes = Column(Text, nullable=True)
     source_url = Column(String(500), nullable=True)
@@ -223,7 +219,7 @@ class Tender(Base):
     ai_fallback_used = Column(Boolean, nullable=False, default=False)
     ai_error = Column(Text, nullable=True)
     ai_summary = Column(Text, nullable=True)
-    verification_mode_used = Column(String(20), nullable=True)  # "live" | "demo"
+    verification_mode_used = Column(String(20), nullable=True)
     created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     awarded_bid_id = Column(Integer, nullable=True)
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
@@ -315,7 +311,7 @@ class EvidenceArtifact(Base):
 
     id = Column(Integer, primary_key=True, index=True, nullable=False)
     check_id = Column(Integer, ForeignKey("verification_checks.id", ondelete="CASCADE"), nullable=False)
-    artifact_type = Column(String(40), nullable=False, default="TINYFISH_CAPTURE")  # TINYFISH_CAPTURE, TINYFISH_JSON, MANUAL_UPLOAD
+    artifact_type = Column(String(40), nullable=False, default="TINYFISH_CAPTURE")
     file_path = Column(String(500), nullable=False)
     source_url = Column(String(500), nullable=True)
     uploaded_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -365,8 +361,8 @@ class NotificationDeliveryLog(Base):
 
     id = Column(Integer, primary_key=True, index=True, nullable=False)
     document_id = Column(Integer, ForeignKey("vendor_documents.id", ondelete="CASCADE"), nullable=False)
-    threshold_days = Column(Integer, nullable=False)  # 60, 30, 7, 0
-    channel = Column(String(30), nullable=False)  # "IN_APP" | "EMAIL"
+    threshold_days = Column(Integer, nullable=False)
+    channel = Column(String(30), nullable=False)
     delivered_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
 
 

@@ -1,4 +1,3 @@
-"""CLI tool to create a GOVT_OFFICER account securely (no public officer registration)."""
 import argparse
 import getpass
 import os

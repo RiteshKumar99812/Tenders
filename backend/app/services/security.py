@@ -12,13 +12,11 @@ from ..config import settings
 
 
 def generate_otp_code(digits: int = 6) -> str:
-    """Cryptographically secure numeric OTP using Python secrets."""
     upper = 10 ** digits
     return str(secrets.randbelow(upper)).zfill(digits)
 
 
 def hash_secret_token(raw_value: str) -> str:
-    """HMAC-SHA256 keyed by SECRET_KEY for storing OTPs & reset tokens safely."""
     return hmac.new(
         settings.secret_key.encode("utf-8"),
         raw_value.encode("utf-8"),
@@ -36,7 +34,6 @@ def compute_device_fingerprint(ip_address: Optional[str], user_agent: Optional[s
 
 
 def create_revoke_link_token(token_id: str, user_id: int) -> str:
-    """Creates a short-lived signed token allowing one-click revocation from a new-device email."""
     payload = {"purpose": "revoke_session", "jti": token_id, "uid": user_id, "exp": int(time.time()) + 86400}
     return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
@@ -52,10 +49,6 @@ def verify_revoke_link_token(token: str) -> Optional[Tuple[str, int]]:
 
 
 async def verify_recaptcha_if_configured(token: Optional[str], remote_ip: Optional[str] = None) -> bool:
-    """
-    Verifies Google reCAPTCHA token only when RECAPTCHA_SECRET_KEY is configured.
-    Returns True if key is not configured or verification succeeded.
-    """
     if not settings.recaptcha_secret_key:
         return True
     if not token:
@@ -77,7 +70,6 @@ async def verify_recaptcha_if_configured(token: Optional[str], remote_ip: Option
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe sliding window rate limiter keyed by (bucket, client_key)."""
 
     def __init__(self):
         self._lock = threading.Lock()

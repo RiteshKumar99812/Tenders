@@ -11,7 +11,6 @@ from .services.seed import seed_database
 
 
 async def _daily_expiry_scheduler():
-    """Background daily expiry scan loop (60/30/7/0-day in-app + email alerts)."""
     while True:
         await asyncio.sleep(86400)
         db = SessionLocal()
@@ -26,7 +25,6 @@ async def _daily_expiry_scheduler():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
-    # NOTE: Schema is managed strictly by Alembic migrations (no create_all!).
     if settings.seed_demo:
         db = SessionLocal()
         try:
@@ -48,7 +46,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Strict CORS limited strictly to configured FRONTEND_URL
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -57,7 +54,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# Authenticated protected file downloads replace unauthenticated /media static mount!
 app.include_router(auth.router)
 app.include_router(user.router)
 app.include_router(files.router)

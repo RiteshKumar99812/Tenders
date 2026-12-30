@@ -25,7 +25,6 @@ def download_vendor_document(
     current_user: models.User = Depends(oauth2.get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Authenticated, role & ownership checked download for vendor vault documents."""
     doc = db.query(models.VendorDocument).filter(models.VendorDocument.id == doc_id).first()
     if not doc or not doc.file_path:
         raise HTTPException(status_code=404, detail="Document file not found")
@@ -56,7 +55,6 @@ def download_evidence_artifact(
     current_user: models.User = Depends(oauth2.get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Authenticated download for verification evidence artifacts (officer or owning vendor)."""
     ev = db.query(models.EvidenceArtifact).filter(models.EvidenceArtifact.id == artifact_id).first()
     if not ev:
         raise HTTPException(status_code=404, detail="Evidence artifact not found")

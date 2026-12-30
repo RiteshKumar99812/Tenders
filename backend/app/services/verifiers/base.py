@@ -12,7 +12,6 @@ logger = logging.getLogger("tenderlens.tinyfish")
 
 
 class TinyFishAPIError(RuntimeError):
-    """Structured error carrying HTTP status, TinyFish error code, message, and request_id."""
 
     def __init__(self, status_code: int, code: str, message: str, request_id: Optional[str] = None):
         self.status_code = status_code
@@ -29,7 +28,7 @@ class VerifierResult:
     check_key: str
     requirement_text: str
     vendor_claim: str
-    status: str  # PASS | FAIL | FLAGGED | MANUAL_REQUIRED
+    status: str
     finding: str
     source_name: str
     source_url: str
@@ -63,7 +62,7 @@ def check_cache(db: Session, cache_key: str) -> Optional[models.VerificationCach
 
 def store_cache(db: Session, cache_key: str, res: VerifierResult) -> None:
     if res.status == "MANUAL_REQUIRED":
-        return  # Do not cache transient manual/captcha/error outcomes
+        return
     expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.verification_cache_ttl_hours)
     existing = (
         db.query(models.VerificationCache)
@@ -94,7 +93,6 @@ def store_cache(db: Session, cache_key: str, res: VerifierResult) -> None:
 
 
 def _raise_for_tinyfish_error(resp: httpx.Response) -> None:
-    """Parses TinyFish's JSON error format ({error: {code, message}, request_id}) clearly."""
     if resp.is_success:
         return
     code = "HTTP_ERROR"
@@ -119,12 +117,6 @@ async def run_tinyfish_agent(
     goal: str,
     output_schema: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """
-    Calls current TinyFish GA REST API (`POST https://agent.tinyfish.ai/v1/automation/run`)
-    using ONLY documented GA fields (`url`, `goal`, `browser_profile`, optional `output_schema`).
-    Beta-only `agent_config` (`mode`, `max_steps`) and unavailable `capture_config`
-    (`screenshots`, `snapshots`) are intentionally omitted to avoid HTTP 403 / validation errors.
-    """
     if not settings.tinyfish_api_key:
         raise RuntimeError("TINYFISH_API_KEY not configured")
 

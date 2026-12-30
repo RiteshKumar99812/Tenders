@@ -24,13 +24,8 @@ async def verify_bid_concurrently(
     mode: str,
     run_budget: Dict[str, int],
 ) -> List[tuple]:
-    """
-    Runs BIS, GST, MCA, Debarment & Price verifiers concurrently via asyncio.gather.
-    Honors PostgreSQL TTL cache (`VerificationCache`) and per-evaluation max run cap.
-    Returns list of (rule_id, VerifierResult).
-    """
     tasks = []
-    meta = []  # (rule_id, cache_key_or_none)
+    meta = []
 
     price_rule = None
     collusion_rule = None
@@ -45,7 +40,6 @@ async def verify_bid_concurrently(
             continue
 
         if rtype == "LICENCE_VALID":
-            # Check vendor's own vault BIS documents first: if expired, FLAG for officer review!
             today = date.today()
             bis_docs = (
                 db.query(models.VendorDocument)
@@ -156,7 +150,6 @@ async def verify_bid_concurrently(
                 meta.append((rule.id, None))
                 tasks.append(_cap_exceeded("GST_VERIFIER", rule))
 
-            # Also run MCA if CIN exists and budget allows
             if vendor.cin and run_budget["remaining"] > 0:
                 mca_key = f"mca:{vendor.cin}:{mode}"
                 run_budget["remaining"] -= 1
@@ -194,7 +187,6 @@ async def verify_bid_concurrently(
                 tasks.append(_cap_exceeded("DEBARMENT_VERIFIER", rule))
 
         elif rtype == "MIN_TURNOVER":
-            # Vendor claim is NOT proof — requires officer confirmation unless audited balance sheet verified!
             meta.append((rule.id, None))
             tasks.append(
                 _as_coro(

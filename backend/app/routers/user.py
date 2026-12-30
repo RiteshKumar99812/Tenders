@@ -13,10 +13,6 @@ def invite_officer(
     current_officer: models.User = Depends(oauth2.require_govt_officer),
     db: Session = Depends(get_db),
 ):
-    """
-    Officers can ONLY be created via CLI (scripts/create_officer.py) or by an
-    existing authenticated GOVT_OFFICER invite. No public officer signup exists.
-    """
     email = payload.email.strip().lower()
     if db.query(models.User).filter(models.User.email == email).first():
         raise HTTPException(
@@ -54,7 +50,6 @@ def get_user(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(oauth2.get_current_user),
 ):
-    """Strictly owner-only for vendors; officers may read user records for evaluation."""
     if current_user.role != "GOVT_OFFICER" and current_user.id != id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -23,13 +23,11 @@ def _serialize_doc(doc: models.VendorDocument) -> dict:
         "vendor_id": doc.vendor_id,
         "doc_type": doc.doc_type,
         "title": doc.title,
-        # Vendor claims (NOT proof)
         "doc_number": doc.doc_number,
         "issuing_authority": doc.issuing_authority,
         "product_code": doc.product_code,
         "issue_date": doc.issue_date,
         "expiry_date": doc.expiry_date,
-        # AI extracted fields (pending vendor confirm)
         "extracted_doc_number": doc.extracted_doc_number,
         "extracted_authority": doc.extracted_authority,
         "extracted_product_code": doc.extracted_product_code,
@@ -232,11 +230,6 @@ async def upload_document(
     current_user: models.User = Depends(oauth2.require_vendor),
     db: Session = Depends(get_db),
 ):
-    """
-    Validates PDF/JPG/PNG upload strictly (magic bytes + size limit + UUID name),
-    extracts metadata via Gemini (with OCR fallback for scans), stores extracted fields
-    separately from vendor claims, and sets status=MANUAL_REQUIRED (never fakes PASS!).
-    """
     vp = _get_vendor_profile(current_user, db)
     rel_path, orig_name, mime_type, size_bytes = await validate_and_save_upload(
         file, subdir="vendor_docs", prefix=f"v{vp.id}"
@@ -259,13 +252,11 @@ async def upload_document(
         vendor_id=vp.id,
         doc_type=doc_type,
         title=title,
-        # Vendor claims (explicitly NOT proof!)
         doc_number=doc_number or None,
         issuing_authority=issuing_authority or None,
         product_code=product_code or None,
         issue_date=_parse_dt(issue_date),
         expiry_date=_parse_dt(expiry_date),
-        # AI-extracted candidates for vendor confirmation
         extracted_doc_number=meta.doc_number,
         extracted_authority=meta.issuing_authority,
         extracted_product_code=meta.product_code,
@@ -310,7 +301,6 @@ def confirm_document_fields(
     current_user: models.User = Depends(oauth2.require_vendor),
     db: Session = Depends(get_db),
 ):
-    """Vendor confirms extracted fields. Remains MANUAL_REQUIRED until verified by live source or officer."""
     vp = _get_vendor_profile(current_user, db)
     doc = (
         db.query(models.VendorDocument)
@@ -365,11 +355,6 @@ def get_public_vendor_profile(
     current_user: models.User = Depends(oauth2.get_current_user),
     db: Session = Depends(get_db),
 ):
-    """
-    Requires authentication.
-    Only GOVT_OFFICER and the owning vendor may view sensitive fields:
-    PAN, contact_phone, GSTIN, registered_address, directors, annual_turnover_lakhs, and doc_number.
-    """
     vp = db.query(models.VendorProfile).filter(models.VendorProfile.id == vendor_id).first()
     if not vp:
         raise HTTPException(status_code=404, detail="Vendor not found")

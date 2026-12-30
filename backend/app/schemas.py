@@ -3,7 +3,6 @@ from typing import Any, List, Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
-# --- Auth & Sessions ---
 class Token(BaseModel):
     access_token: str
     token_type: str
@@ -58,7 +57,7 @@ class ResetPasswordRequest(BaseModel):
 class PortalLogin(BaseModel):
     email: EmailStr
     password: str
-    portal: str  # "VENDOR" | "GOVT_OFFICER"
+    portal: str
     recaptcha_token: Optional[str] = None
 
 
@@ -96,7 +95,6 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# --- Vendor Profile & Experience ---
 class ExperienceCreate(BaseModel):
     project_title: str
     client_department: str
@@ -173,7 +171,6 @@ class VendorProfileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# --- Tenders & Rules ---
 class TenderRuleCreate(BaseModel):
     rule_code: str
     rule_type: str
@@ -220,7 +217,6 @@ class TenderCreate(BaseModel):
     submission_deadline: Optional[date] = None
 
 
-# --- Bids & Evaluation ---
 class BidCreate(BaseModel):
     quoted_price: float = Field(..., gt=0)
     price_unit: Optional[str] = "per unit"
@@ -233,7 +229,7 @@ class BidCreate(BaseModel):
 
 
 class OfficerDecision(BaseModel):
-    decision: str  # "APPROVED" | "REJECTED" | "FLAGGED_COMMITTEE"
+    decision: str
     reason: str = Field(..., min_length=5)
 
 
@@ -257,13 +253,12 @@ class AIExtractRequest(BaseModel):
 
 
 class EvalRunRequest(BaseModel):
-    verification_mode: Optional[str] = None  # optional override only when allowed by env
+    verification_mode: Optional[str] = None
 
 
-# --- Strict Pydantic Schemas for AI Provider Outputs (Phase 4) ---
 class ExtractedRuleItem(BaseModel):
     rule_code: str
-    rule_type: str  # LICENCE_VALID, GST_ACTIVE, NOT_DEBARRED, MIN_TURNOVER, MIN_EXPERIENCE, DOC_REQUIRED, PRICE_BENCHMARK, NO_COLLUSION, TECH_SPEC
+    rule_type: str
     title: str
     description: Optional[str] = None
     required_value: Optional[str] = None

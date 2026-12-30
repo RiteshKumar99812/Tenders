@@ -23,13 +23,6 @@ async def validate_and_save_upload(
     subdir: str,
     prefix: str,
 ) -> Tuple[str, str, str, int]:
-    """
-    Strictly validates uploaded file:
-      - PDF / JPG / PNG only (extension AND magic bytes)
-      - Enforces MAX_UPLOAD_SIZE_MB
-      - Stores under UUID safe filename inside storage/<subdir>/
-    Returns (relative_path, original_filename, detected_mime, size_bytes).
-    """
     orig_name = Path(file.filename or "upload.pdf").name
     ext = Path(orig_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:

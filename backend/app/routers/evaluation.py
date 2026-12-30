@@ -121,10 +121,6 @@ async def run_full_evaluation_pipeline(
     current_user: models.User = Depends(oauth2.require_govt_officer),
     db: Session = Depends(get_db),
 ):
-    """
-    Non-negotiable Rule #5: Evaluation CANNOT run until officer explicitly confirmed the checklist.
-    NEVER auto-confirms `checklist_confirmed`.
-    """
     tender = db.query(models.Tender).filter(models.Tender.id == tender_id).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
@@ -204,10 +200,8 @@ async def run_full_evaluation_pipeline(
     db.flush()
     bids = db.query(models.Bid).filter(models.Bid.tender_id == tender_id).all()
 
-    # Deterministic rules engine decides pass/fail & ranking
     evaluate_and_rank_bids(tender, bids, rules)
 
-    # Groq explains outcomes (never decides them)
     bids_snap = [
         {
             "vendor": b.vendor.company_name if b.vendor else b.vendor_id,
@@ -227,7 +221,6 @@ async def run_full_evaluation_pipeline(
     tender.verification_mode_used = mode
     tender.status = "EVALUATED"
 
-    # Failure-linked vendor coaching strictly from each bid's actual checks
     for bid in bids:
         v = vendor_map.get(bid.vendor_id)
         if not v:
@@ -262,11 +255,10 @@ async def upload_manual_proof(
     check_id: int,
     new_status: str = Form(...),
     notes: str = Form(...),
-    file: UploadFile = File(...),  # Proof file is MANDATORY for officer override!
+    file: UploadFile = File(...),
     current_user: models.User = Depends(oauth2.require_govt_officer),
     db: Session = Depends(get_db),
 ):
-    """Officer override requires BOTH a written reason AND an uploaded proof file (PDF/JPG/PNG)."""
     if len(notes.strip()) < 5:
         raise HTTPException(status_code=400, detail="A written reason (min 5 chars) is required for override.")
     st_up = new_status.upper()

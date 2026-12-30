@@ -3,7 +3,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.database import Base, SQLALCHEMY_DATABASE_URL
-from app import models  # noqa: F401 - register all SQLAlchemy models
+from app import models
 
 config = context.config
 config.set_main_option("sqlalchemy.url", SQLALCHEMY_DATABASE_URL.replace("%", "%%"))

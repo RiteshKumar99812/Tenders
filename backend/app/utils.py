@@ -1,6 +1,5 @@
 from passlib.context import CryptContext
 
-# Follows Sociall repository password hashing convention (bcrypt via passlib)
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 

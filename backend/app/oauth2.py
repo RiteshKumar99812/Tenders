@@ -23,7 +23,6 @@ def create_access_token_and_session(
     user: models.User,
     request: Optional[Request] = None,
 ) -> Tuple[str, models.UserSession]:
-    """Issues a JWT with a unique token_id (jti) backed by a revocable UserSession row."""
     token_id = uuid.uuid4().hex
     now = datetime.now(timezone.utc)
     expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -141,7 +140,6 @@ def get_optional_current_user(
     token: Optional[str] = Depends(oauth2_scheme_optional),
     db: Session = Depends(database.get_db),
 ) -> Optional[models.User]:
-    """Returns authenticated User when a valid active Bearer session is sent, otherwise None."""
     if not token:
         return None
     try:

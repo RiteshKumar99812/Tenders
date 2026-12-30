@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { X, ExternalLink, ShieldCheck, Upload, AlertTriangle, Download } from "lucide-react";
 import { apiFetch, downloadProtectedFile } from "@/lib/api";
 import { VerificationCheck } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
@@ -28,7 +27,7 @@ export function ProofModal({
   async function handleOverride(e: React.FormEvent) {
     e.preventDefault();
     if (!check || !notes.trim() || !file) {
-      setError("Both a written reason and a proof file (PDF/JPG/PNG) are mandatory.");
+      setError("Both a written reason and a proof file (PDF, JPG, or PNG) are required.");
       return;
     }
     setSaving(true);
@@ -47,109 +46,143 @@ export function ProofModal({
       if (onUpdated) onUpdated();
       onClose();
     } catch (err: any) {
-      setError(err.message || "Failed to save officer override");
+      setError(err.message || "Failed to record override.");
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-stone-200 max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl">
-        <div className="sticky top-0 bg-white border-b border-stone-200 px-6 py-4 flex items-start justify-between gap-4 z-10">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <ShieldCheck className="w-4 h-4 text-[#E85527]" />
-              <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                {check.agent_name.replace(/_/g, " ")}
-              </span>
+    <div
+      className="fixed inset-0 z-50 bg-[#0f172a]/50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="proof-modal-title"
+    >
+      <div className="bg-white border border-[#cbd5e1] rounded-md max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-md">
+        <div className="sticky top-0 bg-white border-b border-[#cbd5e1] px-5 py-3.5 flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+              <span>{check.source_name || check.agent_name}</span>
               <StatusBadge status={check.status} />
               {check.is_simulated && (
-                <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                <span className="px-2 py-0.5 rounded bg-[#fef2f2] border border-[#fecaca] text-[#991b1b] text-xs font-bold">
                   SIMULATED
                 </span>
               )}
               {check.cached_hit && (
-                <span className="px-2 py-0.5 rounded bg-stone-200 text-stone-700 text-[10px] font-bold">
-                  CACHED
+                <span className="px-2 py-0.5 rounded bg-[#f8fafc] border border-[#cbd5e1] text-[#334155] text-xs font-medium">
+                  Cached
                 </span>
               )}
             </div>
-            <h3 className="text-lg font-bold text-[#1F2421]">{check.requirement_text}</h3>
+            <h3 id="proof-modal-title" className="text-base font-semibold text-[#0f172a]">
+              {check.requirement_text}
+            </h3>
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-stone-100 text-stone-500">
-            <X className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary text-sm px-2.5 py-1"
+            aria-label="Close dialog"
+          >
+            Close
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-5 space-y-5">
           {check.is_simulated && (
-            <div className="rounded-xl bg-red-50 border-2 border-red-300 p-3 text-xs text-red-900 font-bold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-              SIMULATED DEMO RESULT — Not verified against a live government registry.
+            <div className="banner-error font-semibold">
+              SIMULATED — Demo verification result. Not checked against a live government registry.
             </div>
           )}
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-stone-50 border border-stone-200 p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400 mb-1">
-                Vendor Claim (Not Proof)
-              </div>
-              <div className="text-sm font-semibold text-stone-800">{check.vendor_claim || "N/A"}</div>
-            </div>
-            <div className="rounded-xl bg-orange-50/60 border border-orange-200 p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#C9441B] mb-1">
-                Verification Finding
-              </div>
-              <div className="text-sm text-stone-800">{check.agent_finding || "No details"}</div>
-              {check.source_url && (
-                <a
-                  href={check.source_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#E85527] hover:underline mt-2"
-                >
-                  Open Source Registry <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </div>
+          <div className="panel overflow-hidden">
+            <table className="data-table">
+              <tbody>
+                <tr>
+                  <th className="w-44 bg-[#f8fafc] text-left font-semibold text-[#334155] px-3.5 py-2.5 border-b border-[#e2e8f0] text-xs">
+                    Vendor claim (not proof)
+                  </th>
+                  <td className="px-3.5 py-2.5 border-b border-[#e2e8f0] text-sm">
+                    {check.vendor_claim || "Not provided"}
+                  </td>
+                </tr>
+                <tr>
+                  <th className="w-44 bg-[#f8fafc] text-left font-semibold text-[#334155] px-3.5 py-2.5 text-xs">
+                    Verification finding
+                  </th>
+                  <td className="px-3.5 py-2.5 text-sm">
+                    <div>{check.agent_finding || "No details recorded."}</div>
+                    {check.source_url && (
+                      <a
+                        href={check.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block mt-1.5 text-xs font-semibold text-[#0f2942] underline"
+                      >
+                        Open source registry
+                      </a>
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           {check.evidence?.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-bold uppercase text-stone-500">
-                Attached Real Evidence Artifacts ({check.evidence.length})
+              <h4 className="text-sm font-semibold text-[#0f172a]">
+                Evidence records ({check.evidence.length})
+              </h4>
+              <div className="panel overflow-x-auto">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Notes</th>
+                      <th>File</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {check.evidence.map((ev) => (
+                      <tr key={ev.id}>
+                        <td className="text-xs font-medium">{ev.artifact_type}</td>
+                        <td className="text-xs text-[#475569]">{ev.notes || ev.source_url || "-"}</td>
+                        <td className="whitespace-nowrap">
+                          {ev.image_url.startsWith("http") ? (
+                            <a
+                              href={ev.image_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-semibold text-[#0f2942] underline"
+                            >
+                              Open capture
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => downloadProtectedFile(ev.image_url, `evidence_${ev.id}`)}
+                              className="btn-secondary text-xs px-2.5 py-1"
+                            >
+                              Download proof
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              {check.evidence.map((ev) => (
-                <div key={ev.id} className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-bold text-stone-800">{ev.artifact_type}</div>
-                    <div className="text-stone-500">{ev.notes || ev.source_url}</div>
-                  </div>
-                  {ev.image_url.startsWith("http") ? (
-                    <a href={ev.image_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#E85527] hover:underline">
-                      Open Capture <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => downloadProtectedFile(ev.image_url, `evidence_${ev.id}`)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-stone-300 font-semibold text-stone-700 hover:bg-stone-100"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download Proof
-                    </button>
-                  )}
-                </div>
-              ))}
             </div>
           )}
 
           {check.raw_json && (
-            <details className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <summary className="text-xs font-semibold text-stone-600 cursor-pointer">
-                View Raw Verification JSON
+            <details className="panel p-3">
+              <summary className="text-xs font-semibold text-[#334155] cursor-pointer">
+                Raw verification record (JSON)
               </summary>
-              <pre className="mt-2 text-xs text-stone-700 overflow-x-auto bg-white p-3 rounded-lg border border-stone-200">
+              <pre className="mt-2 text-xs text-[#0f172a] overflow-x-auto bg-[#f8fafc] p-3 border border-[#e2e8f0] rounded font-mono">
                 {(() => {
                   try {
                     return JSON.stringify(JSON.parse(check.raw_json), null, 2);
@@ -162,38 +195,58 @@ export function ProofModal({
           )}
 
           {allowOverride && (
-            <form onSubmit={handleOverride} className="rounded-xl border border-stone-200 bg-[#F9F9F7] p-4 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#1F2421]">
-                <Upload className="w-4 h-4 text-[#E85527]" />
-                Named Officer Override (Reason + Proof File Required)
+            <form onSubmit={handleOverride} className="bg-[#f8fafc] border border-[#cbd5e1] rounded-md p-4 space-y-3">
+              <div>
+                <h4 className="text-sm font-semibold text-[#0f172a]">
+                  Officer override
+                </h4>
+                <p className="text-xs text-[#475569]">
+                  Requires a written reason and a proof file. Recorded in the audit log under your account and recomputes bid ranking.
+                </p>
               </div>
-              <p className="text-xs text-stone-500">
-                Recorded immutably in the audit log under your officer account and recomputes rankings deterministically.
-              </p>
-              {error && (
-                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>
-              )}
+              {error && <div className="banner-error text-xs">{error}</div>}
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-stone-600 mb-1">Verdict</label>
-                  <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm">
-                    <option value="PASS">PASS (Verified by Officer)</option>
-                    <option value="FAIL">FAIL (Disqualifying)</option>
-                    <option value="FLAGGED">FLAGGED (Committee)</option>
+                  <label htmlFor="override-status" className="field-label">Decision</label>
+                  <select
+                    id="override-status"
+                    value={newStatus}
+                    onChange={(e) => setNewStatus(e.target.value)}
+                    className="field-input"
+                  >
+                    <option value="PASS">Pass (verified by officer)</option>
+                    <option value="FAIL">Fail (disqualifying)</option>
+                    <option value="FLAGGED">Flagged (committee review)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-stone-600 mb-1">Proof File (PDF/JPG/PNG) *</label>
-                  <input type="file" required accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files?.[0] || null)} className="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-stone-200 file:text-stone-800" />
+                  <label htmlFor="override-file" className="field-label">Proof file (PDF, JPG, or PNG)</label>
+                  <input
+                    id="override-file"
+                    type="file"
+                    required
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    onChange={(e) => setFile(e.target.files?.[0] || null)}
+                    className="field-input text-xs py-1.5"
+                  />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-stone-600 mb-1">Written Justification (min 5 chars) *</label>
-                <input type="text" required minLength={5} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="State exactly what you verified and the reference number..." className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm" />
+                <label htmlFor="override-notes" className="field-label">Reason and reference number</label>
+                <input
+                  id="override-notes"
+                  type="text"
+                  required
+                  minLength={5}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Describe what you verified and the reference number"
+                  className="field-input"
+                />
               </div>
               <div className="flex justify-end">
-                <button type="submit" disabled={saving} className="btn-ember px-4 py-2 text-sm">
-                  {saving ? "Recording..." : "Save Audited Override"}
+                <button type="submit" disabled={saving} className="btn-primary">
+                  {saving ? "Saving..." : "Upload proof and save override"}
                 </button>
               </div>
             </form>

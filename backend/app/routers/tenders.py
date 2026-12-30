@@ -176,7 +176,7 @@ async def create_tender(
         fin_weight=payload.fin_weight,
         submission_deadline=payload.submission_deadline,
         status="OPEN",
-        checklist_confirmed=False,  # Always requires explicit officer confirmation!
+        checklist_confirmed=False,
         created_by_id=current_user.id,
     )
     db.add(tender)
@@ -281,7 +281,7 @@ def add_rule(
         raise HTTPException(status_code=404, detail="Tender not found")
     rule = models.TenderRule(tender_id=tender_id, **payload.model_dump())
     db.add(rule)
-    tender.checklist_confirmed = False  # Editing rules requires re-confirmation
+    tender.checklist_confirmed = False
     db.commit()
     db.refresh(rule)
     return rule
@@ -300,7 +300,7 @@ def update_rule(
         raise HTTPException(status_code=404, detail="Rule not found")
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(rule, k, v)
-    rule.tender.checklist_confirmed = False  # Editing rules requires re-confirmation
+    rule.tender.checklist_confirmed = False
     db.commit()
     db.refresh(rule)
     return rule
