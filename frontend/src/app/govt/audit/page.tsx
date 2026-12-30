@@ -36,7 +36,11 @@ export default function GovtAuditLogPage() {
           Recorded Events ({logs.length})
         </div>
         {loading ? (
-          <div className="p-6 text-sm text-stone-500">Loading audit events...</div>
+          <div className="p-6 text-sm text-stone-500 animate-pulse">Loading audit events...</div>
+        ) : logs.length === 0 ? (
+          <div className="p-10 text-center text-xs text-stone-500">
+            No audit events recorded yet.
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">

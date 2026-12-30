@@ -139,7 +139,11 @@ export default function VendorDashboard() {
             </Link>
           </div>
           <div className="space-y-3">
-            {tenders.slice(0, 4).map((t) => (
+            {tenders.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center text-xs text-stone-500">
+                No open government tenders published yet.
+              </div>
+            ) : tenders.slice(0, 4).map((t) => (
               <div key={t.id} className="rounded-xl border border-stone-200 p-4 hover:border-stone-300 transition-colors">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>

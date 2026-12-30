@@ -189,8 +189,21 @@ export default function VendorProfilePage() {
                       {item.tender_title}
                     </div>
                   </div>
-                  <StatusBadge status={item.status} />
+                  <div className="flex items-center gap-1.5">
+                    {item.fallback_used && (
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                        LOCAL FALLBACK
+                      </span>
+                    )}
+                    <StatusBadge status={item.status} />
+                  </div>
                 </div>
+
+                {item.provider_used && (
+                  <div className="text-[11px] text-stone-500">
+                    Explanation model: <span className="font-mono font-semibold">{item.provider_used}</span>
+                  </div>
+                )}
 
                 <p className="text-xs text-stone-700">{item.feedback?.summary}</p>
 
@@ -318,7 +331,11 @@ export default function VendorProfilePage() {
           )}
 
           <div className="space-y-3">
-            {exps.map((e: any) => (
+            {exps.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center text-xs text-stone-500">
+                No past work orders added yet. Click &ldquo;Add Project&rdquo; to build your public track record.
+              </div>
+            ) : exps.map((e: any) => (
               <div
                 key={e.id}
                 className="flex items-start justify-between gap-3 rounded-xl border border-stone-200 p-4"

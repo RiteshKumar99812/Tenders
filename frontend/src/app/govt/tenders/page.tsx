@@ -10,10 +10,12 @@ import { Tender } from "@/lib/types";
 export default function GovtTendersListPage() {
   const [tenders, setTenders] = useState<Tender[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     apiFetch<Tender[]>("/api/tenders/")
       .then((d) => setTenders(d))
+      .catch((e: any) => setError(e.message || "Failed to load tenders"))
       .finally(() => setLoading(false));
   }, []);
 
@@ -36,8 +38,24 @@ export default function GovtTendersListPage() {
         </Link>
       </div>
 
+      {error && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
+
       {loading ? (
-        <div className="text-sm text-stone-500">Loading tenders...</div>
+        <div className="text-sm text-stone-500 animate-pulse">Loading tenders...</div>
+      ) : tenders.length === 0 ? (
+        <div className="card-elevated p-10 text-center space-y-2">
+          <div className="text-sm font-bold text-[#1F2421]">No tenders published yet</div>
+          <p className="text-xs text-stone-500">
+            Publish your first tender with an NIT PDF or text to extract compliance rules.
+          </p>
+          <div className="pt-2">
+            <Link href="/govt/tenders/new" className="btn-ember px-4 py-2 text-xs inline-flex items-center gap-1.5">
+              <PlusCircle className="w-3.5 h-3.5" /> Publish First Tender
+            </Link>
+          </div>
+        </div>
       ) : (
         <div className="grid gap-4">
           {tenders.map((t) => (

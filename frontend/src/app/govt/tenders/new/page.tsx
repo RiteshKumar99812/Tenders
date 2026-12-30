@@ -29,6 +29,7 @@ export default function NewTenderPage() {
   const [extractMeta, setExtractMeta] = useState<{ model?: string; fallback?: boolean; error?: string | null }>({});
   const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [nitFile, setNitFile] = useState<File | null>(null);
   const [err, setErr] = useState("");
 
   async function handleExtract() {
@@ -77,6 +78,14 @@ export default function NewTenderPage() {
           submission_deadline: form.submission_deadline || null,
         }),
       });
+      if (nitFile) {
+        const fd = new FormData();
+        fd.append("file", nitFile);
+        await apiFetch(`/api/tenders/${created.id}/upload-nit`, {
+          method: "POST",
+          body: fd,
+        });
+      }
       router.push(`/govt/tenders/${created.id}`);
     } catch (e: any) {
       setErr(e.message || "Failed to publish tender");
@@ -122,8 +131,27 @@ export default function NewTenderPage() {
         </div>
 
         <div>
+          <label className="block text-xs font-semibold text-stone-600 mb-1">
+            Upload NIT PDF / Scanned Image (optional — extracts rules automatically via Gemini)
+          </label>
+          <input
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png"
+            onChange={(e) => setNitFile(e.target.files?.[0] || null)}
+            className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-stone-200 file:text-stone-800 file:font-semibold"
+          />
+          {nitFile && (
+            <div className="text-[11px] text-emerald-700 mt-1 font-medium">
+              Selected: {nitFile.name} (will be uploaded and extracted right after publishing)
+            </div>
+          )}
+        </div>
+
+        <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="text-xs font-semibold text-stone-600">NIT Text (paste exact clauses; nothing unstated is invented)</label>
+            <label className="text-xs font-semibold text-stone-600">
+              NIT Text (paste exact clauses; nothing unstated is invented)
+            </label>
             <button type="button" onClick={handleExtract} disabled={extracting} className="text-xs font-bold text-[#E85527] hover:underline inline-flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" />
               {extracting ? "Extracting..." : "Preview Extracted Rules"}

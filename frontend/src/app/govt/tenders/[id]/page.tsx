@@ -31,6 +31,8 @@ export default function EvaluationWorkbenchPage() {
   const [bids, setBids] = useState<Bid[]>([]);
   const [running, setRunning] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [uploadingNit, setUploadingNit] = useState(false);
+  const [serverMode, setServerMode] = useState<string>("demo");
   const [selectedCheck, setSelectedCheck] = useState<VerificationCheck | null>(null);
   const [decisionBid, setDecisionBid] = useState<Bid | null>(null);
   const [decForm, setDecForm] = useState({ decision: "APPROVED", reason: "" });
@@ -51,12 +53,14 @@ export default function EvaluationWorkbenchPage() {
     if (!tenderId) return;
     setLoading(true);
     try {
-      const [t, ev] = await Promise.all([
+      const [t, ev, cfg] = await Promise.all([
         apiFetch<Tender>(`/api/tenders/${tenderId}`),
         apiFetch<{ bids: Bid[] }>(`/api/evaluation/tenders/${tenderId}/bids`),
+        apiFetch<{ verification_mode: string }>("/auth/login-config").catch(() => ({ verification_mode: "demo" })),
       ]);
       setTender(t);
       setBids(ev.bids || []);
+      setServerMode(cfg.verification_mode || "demo");
     } catch (e: any) {
       setErr(e.message || "Failed to load evaluation workbench");
     } finally {
@@ -98,8 +102,40 @@ export default function EvaluationWorkbenchPage() {
   }
 
   async function handleDeleteRule(ruleId: number) {
-    await apiFetch(`/api/tenders/${tenderId}/rules/${ruleId}`, { method: "DELETE" });
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/tenders/${tenderId}/rules/${ruleId}`, { method: "DELETE" });
+      await load();
+    } catch (e: any) {
+      setErr(e.message || "Failed to delete rule");
+    }
+  }
+
+  async function handleUploadNit(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingNit(true);
+    setErr("");
+    setMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const updated = await apiFetch<Tender>(`/api/tenders/${tenderId}/upload-nit`, {
+        method: "POST",
+        body: fd,
+      });
+      setMsg(
+        updated.ai_fallback_used
+          ? `NIT uploaded (${updated.rules.length} rules extracted via LOCAL FALLBACK — ${updated.ai_error || "AI unavailable"}). Please review & confirm.`
+          : `NIT uploaded and ${updated.rules.length} rule(s) extracted via ${updated.ai_model_used}. Please review & confirm.`
+      );
+      await load();
+    } catch (err: any) {
+      setErr(err.message || "NIT upload failed");
+    } finally {
+      setUploadingNit(false);
+      e.target.value = "";
+    }
   }
 
   async function runPipeline() {
@@ -142,7 +178,10 @@ export default function EvaluationWorkbenchPage() {
     const res = await fetch(`${API_BASE}/api/evaluation/tenders/${tenderId}/report-pdf`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      setErr(`Could not export PDF report (HTTP ${res.status}).`);
+      return;
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -199,7 +238,11 @@ export default function EvaluationWorkbenchPage() {
             className="btn-ember px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <Play className="w-3.5 h-3.5" />
-            {running ? "Verifying..." : "Run TinyFish + Rules Engine"}
+            {running
+              ? "Verifying..."
+              : serverMode === "demo"
+              ? "Run Evaluation (DEMO)"
+              : "Run TinyFish + Rules Engine"}
           </button>
           <button onClick={downloadPdf} className="btn-charcoal px-4 py-2 text-xs inline-flex items-center gap-1.5">
             <Download className="w-3.5 h-3.5" /> Export PDF
@@ -235,7 +278,17 @@ export default function EvaluationWorkbenchPage() {
             <Scale className="w-4 h-4 text-[#E85527]" />
             Compliance Rulebook ({tender.rules.length} rules)
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="cursor-pointer px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold hover:bg-stone-50">
+              {uploadingNit ? "Extracting NIT..." : "Upload NIT PDF"}
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                disabled={uploadingNit}
+                onChange={handleUploadNit}
+                className="hidden"
+              />
+            </label>
             <button onClick={() => setShowAddRule(!showAddRule)} className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold inline-flex items-center gap-1">
               <Plus className="w-3.5 h-3.5" /> Add Rule
             </button>
@@ -252,7 +305,7 @@ export default function EvaluationWorkbenchPage() {
         </div>
 
         {showAddRule && (
-          <form onSubmit={handleAddRule} className="rounded-xl bg-white border border-stone-200 p-3 grid sm:grid-cols-5 gap-2">
+          <form onSubmit={handleAddRule} className="rounded-xl bg-white border border-stone-200 p-3 grid sm:grid-cols-6 gap-2">
             <input required placeholder="Code" value={newRule.rule_code} onChange={(e) => setNewRule({ ...newRule, rule_code: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs" />
             <select value={newRule.rule_type} onChange={(e) => setNewRule({ ...newRule, rule_type: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs bg-white">
               <option value="LICENCE_VALID">LICENCE_VALID</option>
@@ -265,6 +318,7 @@ export default function EvaluationWorkbenchPage() {
               <option value="NO_COLLUSION">NO_COLLUSION</option>
             </select>
             <input required placeholder="Rule Title" value={newRule.title} onChange={(e) => setNewRule({ ...newRule, title: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs sm:col-span-2" />
+            <input placeholder="Required Value" value={newRule.required_value} onChange={(e) => setNewRule({ ...newRule, required_value: e.target.value })} className="px-2.5 py-1.5 rounded border border-stone-300 text-xs" />
             <button type="submit" className="btn-charcoal px-3 py-1.5 text-xs">Save</button>
           </form>
         )}
@@ -288,7 +342,14 @@ export default function EvaluationWorkbenchPage() {
       {/* Bids */}
       <div className="space-y-4">
         <h2 className="text-lg font-extrabold text-[#1F2421]">Bids & Evidence ({bids.length})</h2>
-        {bids.map((b) => (
+        {bids.length === 0 ? (
+          <div className="card-elevated p-10 text-center space-y-1.5">
+            <div className="text-sm font-bold text-[#1F2421]">No bids submitted yet</div>
+            <p className="text-xs text-stone-500">
+              Vendors discover this tender in the Vendor Portal, apply on the official government website, and record their bid reference here.
+            </p>
+          </div>
+        ) : bids.map((b) => (
           <div key={b.id} className="card-elevated overflow-hidden">
             <div className="px-6 py-4 bg-stone-50/70 border-b border-stone-200 flex flex-wrap items-center justify-between gap-4">
               <div>

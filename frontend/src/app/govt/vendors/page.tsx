@@ -33,7 +33,11 @@ export default function GovtVendorsRegistryPage() {
           Registered Vendors ({vendors.length})
         </div>
         {loading ? (
-          <div className="p-6 text-sm text-stone-500">Loading registry...</div>
+          <div className="p-6 text-sm text-stone-500 animate-pulse">Loading registry...</div>
+        ) : vendors.length === 0 ? (
+          <div className="p-10 text-center text-xs text-stone-500">
+            No vendors registered yet. Vendors onboard through the Vendor Portal using email OTP verification.
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">

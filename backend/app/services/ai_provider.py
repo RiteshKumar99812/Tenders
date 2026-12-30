@@ -102,10 +102,23 @@ class UnifiedAIProvider:
                 try:
                     resp = await client.post(url, params={"key": self.gemini_key}, json=payload)
                     if resp.status_code in (429, 500, 502, 503, 504):
-                        last_err = RuntimeError(f"Gemini HTTP {resp.status_code}")
+                        detail = ""
+                        try:
+                            err = resp.json().get("error", {})
+                            detail = f" ({err.get('status', '')}): {str(err.get('message', ''))[:160]}"
+                        except Exception:
+                            pass
+                        last_err = RuntimeError(f"Gemini ({self.gemini_model}) HTTP {resp.status_code}{detail}")
                         await asyncio.sleep(1.0 * (2 ** attempt))
                         continue
-                    resp.raise_for_status()
+                    if not resp.is_success:
+                        detail = ""
+                        try:
+                            err = resp.json().get("error", {})
+                            detail = f" ({err.get('status', '')}): {str(err.get('message', ''))[:160]}"
+                        except Exception:
+                            detail = f": {resp.text[:160]}"
+                        raise RuntimeError(f"Gemini ({self.gemini_model}) HTTP {resp.status_code}{detail}")
                     body = resp.json()
                     text = body["candidates"][0]["content"]["parts"][0]["text"]
                     return schema_cls.model_validate_json(_extract_json_object(text))
@@ -133,10 +146,23 @@ class UnifiedAIProvider:
                 try:
                     resp = await client.post(url, headers=headers, json=payload)
                     if resp.status_code in (429, 500, 502, 503, 504):
-                        last_err = RuntimeError(f"Groq HTTP {resp.status_code}")
+                        detail = ""
+                        try:
+                            err = resp.json().get("error", {})
+                            detail = f" ({err.get('type', '')}): {str(err.get('message', ''))[:160]}"
+                        except Exception:
+                            pass
+                        last_err = RuntimeError(f"Groq ({self.groq_model}) HTTP {resp.status_code}{detail}")
                         await asyncio.sleep(1.0 * (2 ** attempt))
                         continue
-                    resp.raise_for_status()
+                    if not resp.is_success:
+                        detail = ""
+                        try:
+                            err = resp.json().get("error", {})
+                            detail = f" ({err.get('type', '')}): {str(err.get('message', ''))[:160]}"
+                        except Exception:
+                            detail = f": {resp.text[:160]}"
+                        raise RuntimeError(f"Groq ({self.groq_model}) HTTP {resp.status_code}{detail}")
                     text = resp.json()["choices"][0]["message"]["content"]
                     return schema_cls.model_validate_json(_extract_json_object(text))
                 except (httpx.HTTPError, KeyError, IndexError, ValidationError, ValueError) as exc:

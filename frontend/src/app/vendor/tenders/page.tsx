@@ -22,16 +22,19 @@ export default function VendorTendersPage() {
   const [bidForm, setBidForm] = useState({
     quoted_price: "",
     portal_bid_ref: "",
+    claimed_bis_licence: "",
     technical_proposal: "",
   });
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   async function load() {
     setLoading(true);
     try {
       const d = await apiFetch<Tender[]>("/api/tenders/vendor/discover");
       setTenders(d);
+    } catch (err: any) {
+      setFeedback({ type: "error", text: err.message || "Failed to load tenders." });
     } finally {
       setLoading(false);
     }
@@ -45,7 +48,7 @@ export default function VendorTendersPage() {
     e.preventDefault();
     if (!activeTender) return;
     setSubmitting(true);
-    setFeedback("");
+    setFeedback(null);
     try {
       await apiFetch(`/api/tenders/${activeTender.id}/bids`, {
         method: "POST",
@@ -53,15 +56,16 @@ export default function VendorTendersPage() {
           quoted_price: Number(bidForm.quoted_price),
           price_unit: activeTender.price_unit,
           portal_bid_ref: bidForm.portal_bid_ref || undefined,
+          claimed_bis_licence: bidForm.claimed_bis_licence || undefined,
           technical_proposal: bidForm.technical_proposal || undefined,
         }),
       });
       setActiveTender(null);
-      setBidForm({ quoted_price: "", portal_bid_ref: "", technical_proposal: "" });
-      setFeedback("Bid packet recorded for TenderLens verification!");
+      setBidForm({ quoted_price: "", portal_bid_ref: "", claimed_bis_licence: "", technical_proposal: "" });
+      setFeedback({ type: "success", text: "Bid packet recorded for TenderLens verification!" });
       await load();
     } catch (err: any) {
-      setFeedback(err.message || "Could not submit bid");
+      setFeedback({ type: "error", text: err.message || "Could not submit bid" });
     } finally {
       setSubmitting(false);
     }
@@ -95,8 +99,14 @@ export default function VendorTendersPage() {
       </div>
 
       {feedback && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
-          {feedback}
+        <div
+          className={`rounded-xl px-4 py-3 text-sm border ${
+            feedback.type === "error"
+              ? "bg-red-50 border-red-200 text-red-700"
+              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+          }`}
+        >
+          {feedback.text}
         </div>
       )}
 
@@ -128,7 +138,16 @@ export default function VendorTendersPage() {
       </div>
 
       {loading ? (
-        <div className="text-sm text-stone-500">Loading tenders...</div>
+        <div className="text-sm text-stone-500 animate-pulse">Loading tenders...</div>
+      ) : filtered.length === 0 ? (
+        <div className="card-elevated p-10 text-center space-y-1.5">
+          <div className="text-sm font-bold text-[#1F2421]">No matching tenders found</div>
+          <p className="text-xs text-stone-500">
+            {tenders.length === 0
+              ? "No government tenders have been published yet. Check back once an evaluation officer publishes a tender."
+              : "Try clearing your search or switching the portal filter."}
+          </p>
+        </div>
       ) : (
         <div className="grid gap-4">
           {filtered.map((t) => {
@@ -196,9 +215,11 @@ export default function VendorTendersPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 flex items-center gap-2 text-xs text-emerald-800 font-semibold">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Your Document Vault satisfies all pre-checked eligibility rules!
+                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 flex items-center gap-2 text-xs text-stone-700 font-medium">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    {(t.rules?.length || 0) === 0
+                      ? "No rules published on this tender yet — officer confirmation pending."
+                      : "Vault has matching claimed documents (official PASS still requires live registry or officer verification)."}
                   </div>
                 )}
 
@@ -303,6 +324,19 @@ export default function VendorTendersPage() {
                 }
                 placeholder="e.g. GEM-BID-2026-90821"
                 className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Claimed BIS Licence Number (optional — verified during evaluation)
+              </label>
+              <input
+                value={bidForm.claimed_bis_licence}
+                onChange={(e) =>
+                  setBidForm({ ...bidForm, claimed_bis_licence: e.target.value })
+                }
+                placeholder="e.g. CM/L-9023411"
+                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm font-mono"
               />
             </div>
             <div>

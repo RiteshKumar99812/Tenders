@@ -9,15 +9,21 @@ import { apiFetch, formatINR } from "@/lib/api";
 export default function FraudAnalyticsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     apiFetch("/api/analytics/fraud-graph")
       .then((d) => setData(d))
+      .catch((e: any) => setError(e.message || "Failed to load collusion analytics"))
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) {
-    return <div className="text-sm text-stone-500">Scanning cross-tender entity graph...</div>;
+    return <div className="text-sm text-stone-500 animate-pulse">Scanning cross-tender entity graph...</div>;
+  }
+
+  if (error) {
+    return <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-700">{error}</div>;
   }
 
   return (
@@ -49,7 +55,11 @@ export default function FraudAnalyticsPage() {
           Quoted Price vs GeM Benchmark Deviations
         </h2>
         <div className="space-y-3">
-          {(data?.price_anomalies || []).map((a: any, idx: number) => {
+          {(data?.price_anomalies || []).length === 0 ? (
+            <div className="rounded-xl border border-dashed border-stone-300 bg-[#FAFAF8] p-8 text-center text-xs text-stone-500">
+              No bids on tenders with a price benchmark yet. Once bids are submitted on benchmarked tenders, deviations appear here automatically.
+            </div>
+          ) : (data?.price_anomalies || []).map((a: any, idx: number) => {
             const dev = a.deviation_pct;
             const barWidth = Math.min(100, Math.abs(dev) * 2.5);
             const isDanger = dev < -18 || dev > 25;
