@@ -11,6 +11,18 @@ from ... import models
 logger = logging.getLogger("tenderlens.tinyfish")
 
 
+class TinyFishAPIError(RuntimeError):
+    """Structured error carrying HTTP status, TinyFish error code, message, and request_id."""
+
+    def __init__(self, status_code: int, code: str, message: str, request_id: Optional[str] = None):
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.request_id = request_id
+        rid = f" [request_id={request_id}]" if request_id else ""
+        super().__init__(f"TinyFish API HTTP {status_code} ({code}): {message}{rid}")
+
+
 @dataclass
 class VerifierResult:
     agent_name: str
@@ -51,7 +63,7 @@ def check_cache(db: Session, cache_key: str) -> Optional[models.VerificationCach
 
 def store_cache(db: Session, cache_key: str, res: VerifierResult) -> None:
     if res.status == "MANUAL_REQUIRED":
-        return  # Do not cache transient manual/captcha errors
+        return  # Do not cache transient manual/captcha/error outcomes
     expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.verification_cache_ttl_hours)
     existing = (
         db.query(models.VerificationCache)
@@ -81,15 +93,37 @@ def store_cache(db: Session, cache_key: str, res: VerifierResult) -> None:
         )
 
 
+def _raise_for_tinyfish_error(resp: httpx.Response) -> None:
+    """Parses TinyFish's JSON error format ({error: {code, message}, request_id}) clearly."""
+    if resp.is_success:
+        return
+    code = "HTTP_ERROR"
+    message = resp.text[:400] or resp.reason_phrase
+    request_id = None
+    try:
+        body = resp.json()
+        err = body.get("error")
+        if isinstance(err, dict):
+            code = str(err.get("code") or code)
+            message = str(err.get("message") or message)
+        elif isinstance(err, str):
+            message = err
+        request_id = body.get("request_id")
+    except Exception:
+        pass
+    raise TinyFishAPIError(resp.status_code, code, message, request_id)
+
+
 async def run_tinyfish_agent(
     url: str,
     goal: str,
     output_schema: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Calls current TinyFish REST API (`POST https://agent.tinyfish.ai/v1/automation/run`)
-    with `X-API-Key` header and `browser_profile="lite"`.
-    NEVER attempts captcha bypass. Returns structured outcome or raises.
+    Calls current TinyFish GA REST API (`POST https://agent.tinyfish.ai/v1/automation/run`)
+    using ONLY documented GA fields (`url`, `goal`, `browser_profile`, optional `output_schema`).
+    Beta-only `agent_config` (`mode`, `max_steps`) and unavailable `capture_config`
+    (`screenshots`, `snapshots`) are intentionally omitted to avoid HTTP 403 / validation errors.
     """
     if not settings.tinyfish_api_key:
         raise RuntimeError("TINYFISH_API_KEY not configured")
@@ -106,22 +140,13 @@ async def run_tinyfish_agent(
             "return blocked_reason='CAPTCHA_OR_LOGIN_WALL'."
         ),
         "browser_profile": "lite",
-        "agent_config": {
-            "mode": "strict",
-            "max_steps": 20,
-            "max_duration_seconds": 90,
-        },
-        "capture_config": {
-            "screenshots": True,
-            "snapshots": True,
-        },
     }
     if output_schema:
         payload["output_schema"] = output_schema
 
     async with httpx.AsyncClient(timeout=100.0) as client:
         resp = await client.post(settings.tinyfish_api_url, headers=headers, json=payload)
-        resp.raise_for_status()
+        _raise_for_tinyfish_error(resp)
         return resp.json()
 
 
@@ -131,5 +156,7 @@ def is_blocked_response(data: Dict[str, Any]) -> Optional[str]:
         return "Portal presented a CAPTCHA or login wall — routed to MANUAL_REQUIRED."
     status = str(data.get("status") or "").lower()
     if status in ("failed", "error", "timeout", "cancelled"):
-        return f"TinyFish run status={status} — routed to MANUAL_REQUIRED."
+        err_msg = data.get("error") or data.get("message") or ""
+        detail = f": {err_msg}" if err_msg else ""
+        return f"TinyFish run status={status}{detail} — routed to MANUAL_REQUIRED."
     return None

@@ -7,6 +7,7 @@ import {
   Bell,
   Briefcase,
   FileCheck2,
+  Laptop,
   LayoutDashboard,
   LogOut,
   Search,
@@ -48,6 +49,7 @@ export default function VendorLayout({
       icon: Bell,
       badge: unread,
     },
+    { href: "/vendor/sessions", label: "Active Sessions", icon: Laptop },
   ];
 
   return (

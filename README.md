@@ -53,7 +53,7 @@ Open `http://localhost:3000`.
 | `SECRET_KEY` | HS256 JWT & HMAC signing (required) | Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `FRONTEND_URL` | Strict CORS allowlist | Your Next.js origin (e.g. `http://localhost:3000`) |
 | `SMTP_HOST/PORT/USER/PASSWORD` | OTP, reset, new-device & expiry emails | Gmail App Password / Resend / Brevo / SES |
-| `RECAPTCHA_SECRET_KEY` | Optional reCAPTCHA after 3 failed logins | Google reCAPTCHA Admin Console |
+| `RECAPTCHA_SECRET_KEY` | Optional reCAPTCHA after 3 failed logins | Google reCAPTCHA Admin Console (pair with `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` in `frontend/.env.local`) |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | NIT & document extraction (default `gemini-3.8-flash`) | Google AI Studio |
 | `GROQ_API_KEY` / `GROQ_MODEL` | Explanations & coaching (default `openai/gpt-oss-120b`) | Groq Console |
 | `TINYFISH_API_KEY` | Live web agents (BIS, GST, MCA, Debarment) | https://agent.tinyfish.ai/api-keys |
@@ -62,10 +62,15 @@ Open `http://localhost:3000`.
 ---
 
 ## Testing & Verification
+Tests **require a separate PostgreSQL test database** (`TEST_DATABASE_URL` whose name contains `test`). SQLite and your main `DATABASE_URL` are explicitly refused so tests can never drop your main database.
 ```powershell
 cd backend
+# Create a separate test DB once in Postgres, e.g.:
+#   createdb tenderlens_test
+$env:TEST_DATABASE_URL="postgresql+psycopg2://postgres:YOUR_PASSWORD@localhost:5432/tenderlens_test"
 python -m pytest -v
 
 cd ../frontend
 npm run build
+npm audit
 ```

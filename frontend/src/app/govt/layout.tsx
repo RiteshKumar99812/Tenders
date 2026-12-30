@@ -5,10 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   FileSpreadsheet,
   History,
+  Laptop,
   LayoutDashboard,
   LogOut,
   PlusCircle,
   ShieldAlert,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
@@ -34,6 +36,8 @@ export default function GovtLayout({
     { href: "/govt/tenders/new", label: "Publish & Extract NIT", icon: PlusCircle },
     { href: "/govt/analytics", label: "Fraud & Collusion Graph", icon: ShieldAlert },
     { href: "/govt/vendors", label: "Vendor Registry", icon: Users },
+    { href: "/govt/officers", label: "Invite Officer", icon: UserPlus },
+    { href: "/govt/sessions", label: "Active Sessions", icon: Laptop },
     { href: "/govt/audit", label: "Audit Trail", icon: History },
   ];
 

@@ -5,8 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Landmark, ShieldCheck, AlertCircle, ArrowLeft, CheckCircle2, Lock } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { RecaptchaWidget } from "@/components/RecaptchaWidget";
 import { apiFetch } from "@/lib/api";
 import { saveSession } from "@/lib/auth";
+
+const RECAPTCHA_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || "";
 
 export default function GovtLoginPage() {
   const router = useRouter();
@@ -18,6 +21,9 @@ export default function GovtLoginPage() {
   // No prefilled demo credentials & NO public officer signup!
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null);
+  const [needRecaptcha, setNeedRecaptcha] = useState(false);
+  const [recaptchaReset, setRecaptchaReset] = useState(0);
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -29,12 +35,22 @@ export default function GovtLoginPage() {
     try {
       const data = await apiFetch("/auth/portal-login", {
         method: "POST",
-        body: JSON.stringify({ email, password, portal: "GOVT_OFFICER" }),
+        body: JSON.stringify({
+          email,
+          password,
+          portal: "GOVT_OFFICER",
+          recaptcha_token: recaptchaToken || undefined,
+        }),
       });
       saveSession(data);
       router.push("/govt/dashboard");
     } catch (err: any) {
-      setError(err.message || "Invalid credentials");
+      const msg = err.message || "Invalid credentials";
+      if (msg.toLowerCase().includes("recaptcha")) {
+        setNeedRecaptcha(true);
+        setRecaptchaReset((n) => n + 1);
+      }
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -144,7 +160,14 @@ export default function GovtLoginPage() {
                     Forgot password?
                   </button>
                 </div>
-                <button type="submit" disabled={loading} className="btn-charcoal w-full py-2.5 text-sm">
+                {needRecaptcha && (
+                  <RecaptchaWidget
+                    siteKey={RECAPTCHA_SITE_KEY}
+                    onChange={setRecaptchaToken}
+                    resetSignal={recaptchaReset}
+                  />
+                )}
+                <button type="submit" disabled={loading || (needRecaptcha && Boolean(RECAPTCHA_SITE_KEY) && !recaptchaToken)} className="btn-charcoal w-full py-2.5 text-sm">
                   {loading ? "Authenticating..." : "Enter Evaluation Command"}
                 </button>
               </form>
