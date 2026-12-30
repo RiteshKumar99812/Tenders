@@ -360,10 +360,22 @@ def delete_document(
 
 
 @router.get("/public/{vendor_id}")
-def get_public_vendor_profile(vendor_id: int, db: Session = Depends(get_db)):
+def get_public_vendor_profile(
+    vendor_id: int,
+    current_user: models.User = Depends(oauth2.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Requires authentication.
+    Only GOVT_OFFICER and the owning vendor may view sensitive fields:
+    PAN, contact_phone, GSTIN, registered_address, directors, annual_turnover_lakhs, and doc_number.
+    """
     vp = db.query(models.VendorProfile).filter(models.VendorProfile.id == vendor_id).first()
     if not vp:
         raise HTTPException(status_code=404, detail="Vendor not found")
+
+    is_privileged = current_user.role == "GOVT_OFFICER" or current_user.id == vp.user_id
+
     docs = db.query(models.VendorDocument).filter(models.VendorDocument.vendor_id == vp.id).all()
     exps = (
         db.query(models.VendorExperience)
@@ -372,21 +384,58 @@ def get_public_vendor_profile(vendor_id: int, db: Session = Depends(get_db)):
         .all()
     )
     bids = db.query(models.Bid).filter(models.Bid.vendor_id == vp.id).all()
-    return {
-        "profile": schemas.VendorProfileOut.model_validate(vp),
-        "verified_credentials": [
+
+    profile_data = {
+        "id": vp.id,
+        "user_id": vp.user_id,
+        "company_name": vp.company_name,
+        "headline": vp.headline,
+        "about": vp.about,
+        "category": vp.category,
+        "cin": vp.cin,
+        "udyam_number": vp.udyam_number,
+        "is_msme": vp.is_msme,
+        "city": vp.city,
+        "state": vp.state,
+        "website": vp.website,
+        "years_in_business": vp.years_in_business,
+        "is_debarred": vp.is_debarred,
+        "verification_status": vp.verification_status,
+        "readiness_score": vp.readiness_score,
+        "created_at": vp.created_at,
+    }
+    if is_privileged:
+        profile_data.update(
             {
-                "id": d.id,
-                "doc_type": d.doc_type,
-                "title": d.title,
-                "doc_number": d.doc_number,
-                "product_code": d.product_code,
-                "expiry_date": d.expiry_date or d.extracted_expiry_date,
-                "status": d.status,
-                "is_simulated": d.is_simulated,
+                "pan": vp.pan,
+                "contact_phone": vp.contact_phone,
+                "gstin": vp.gstin,
+                "registered_address": vp.registered_address,
+                "directors": vp.directors,
+                "annual_turnover_lakhs": vp.annual_turnover_lakhs,
+                "debarment_reason": vp.debarment_reason,
             }
-            for d in docs
-        ],
+        )
+
+    credentials = []
+    for d in docs:
+        cred = {
+            "id": d.id,
+            "doc_type": d.doc_type,
+            "title": d.title,
+            "product_code": d.product_code,
+            "expiry_date": d.expiry_date or d.extracted_expiry_date,
+            "status": d.status,
+            "is_simulated": d.is_simulated,
+        }
+        if is_privileged:
+            cred["doc_number"] = d.doc_number
+        credentials.append(cred)
+
+    return {
+        "profile": profile_data,
+        "is_redacted": not is_privileged,
+        "verified_credentials": credentials,
         "experiences": [schemas.ExperienceOut.model_validate(e) for e in exps],
         "track_record": {
             "total_bids": len(bids),

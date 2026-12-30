@@ -14,9 +14,9 @@ from ..services.upload_security import validate_and_save_upload
 router = APIRouter(prefix="/api/tenders", tags=["Tenders & Bids"])
 
 
-def _serialize_tender(t: models.Tender, db: Session) -> dict:
+def _serialize_tender(t: models.Tender, db: Session, include_internal: bool = False) -> dict:
     bid_count = db.query(models.Bid).filter(models.Bid.tender_id == t.id).count()
-    return {
+    data = {
         "id": t.id,
         "tender_ref": t.tender_ref,
         "title": t.title,
@@ -41,13 +41,15 @@ def _serialize_tender(t: models.Tender, db: Session) -> dict:
         "verification_mode_used": t.verification_mode_used,
         "ai_model_used": t.ai_model_used,
         "ai_fallback_used": t.ai_fallback_used,
-        "ai_error": t.ai_error,
-        "ai_summary": t.ai_summary,
-        "awarded_bid_id": t.awarded_bid_id,
         "created_at": t.created_at,
         "rules": [schemas.TenderRuleOut.model_validate(r) for r in t.rules],
         "bid_count": bid_count,
     }
+    if include_internal:
+        data["ai_summary"] = t.ai_summary
+        data["ai_error"] = t.ai_error
+        data["awarded_bid_id"] = t.awarded_bid_id
+    return data
 
 
 def _compute_vendor_match(tender: models.Tender, vendor: models.VendorProfile, docs: List[models.VendorDocument]) -> dict:
@@ -86,6 +88,7 @@ def list_tenders(
     portal: Optional[str] = None,
     status_filter: Optional[str] = None,
     search: Optional[str] = None,
+    current_user: Optional[models.User] = Depends(oauth2.get_optional_current_user),
     db: Session = Depends(get_db),
 ):
     q = db.query(models.Tender)
@@ -101,7 +104,11 @@ def list_tenders(
             | models.Tender.tender_ref.ilike(f"%{search}%")
             | models.Tender.department.ilike(f"%{search}%")
         )
-    return [_serialize_tender(t, db) for t in q.order_by(models.Tender.created_at.desc()).all()]
+    include_internal = bool(current_user and current_user.role == "GOVT_OFFICER")
+    return [
+        _serialize_tender(t, db, include_internal=include_internal)
+        for t in q.order_by(models.Tender.created_at.desc()).all()
+    ]
 
 
 @router.get("/vendor/discover")
@@ -199,7 +206,7 @@ async def create_tender(
     log_audit(db, "TENDER_CREATED", "TENDER", tender.id, f"Created {tender.tender_ref}", actor=current_user)
     db.commit()
     db.refresh(tender)
-    return _serialize_tender(tender, db)
+    return _serialize_tender(tender, db, include_internal=True)
 
 
 @router.post("/{tender_id}/upload-nit")
@@ -246,15 +253,20 @@ async def upload_nit_and_extract(
     log_audit(db, "NIT_EXTRACTED", "TENDER", tender.id, f"NIT {orig_name} (ocr={ocr_used}, fallback={res.fallback_used})", actor=current_user)
     db.commit()
     db.refresh(tender)
-    return _serialize_tender(tender, db)
+    return _serialize_tender(tender, db, include_internal=True)
 
 
 @router.get("/{tender_id}")
-def get_tender(tender_id: int, db: Session = Depends(get_db)):
+def get_tender(
+    tender_id: int,
+    current_user: Optional[models.User] = Depends(oauth2.get_optional_current_user),
+    db: Session = Depends(get_db),
+):
     tender = db.query(models.Tender).filter(models.Tender.id == tender_id).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
-    return _serialize_tender(tender, db)
+    include_internal = bool(current_user and current_user.role == "GOVT_OFFICER")
+    return _serialize_tender(tender, db, include_internal=include_internal)
 
 
 @router.post("/{tender_id}/rules", status_code=201, response_model=schemas.TenderRuleOut)
@@ -328,7 +340,7 @@ def confirm_checklist(
     log_audit(db, "CHECKLIST_CONFIRMED", "TENDER", tender.id, f"Officer {current_user.email} confirmed {len(tender.rules)} rule(s)", actor=current_user)
     db.commit()
     db.refresh(tender)
-    return _serialize_tender(tender, db)
+    return _serialize_tender(tender, db, include_internal=True)
 
 
 @router.post("/{tender_id}/bids", status_code=201)
@@ -341,6 +353,16 @@ def submit_bid(
     tender = db.query(models.Tender).filter(models.Tender.id == tender_id).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
+    if tender.status in ("EVALUATED", "AWARDED"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Bidding is closed because this tender is already {tender.status}.",
+        )
+    if tender.submission_deadline and date.today() > tender.submission_deadline:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Submission deadline passed on {tender.submission_deadline.isoformat()}. Bids are no longer accepted.",
+        )
     vp = db.query(models.VendorProfile).filter(models.VendorProfile.user_id == current_user.id).first()
     if not vp:
         raise HTTPException(status_code=404, detail="Vendor profile missing")

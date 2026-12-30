@@ -11,6 +11,7 @@ from .services.email_service import send_email
 from .services.security import compute_device_fingerprint, create_revoke_link_token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="login", auto_error=False)
 
 SECRET_KEY = settings.secret_key
 ALGORITHM = settings.algorithm
@@ -129,9 +130,25 @@ def get_current_user_and_session(
 
 
 def get_current_user(
-    pair: Tuple[models.User, models.UserSession] = Depends(get_current_user_and_session),
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(database.get_db),
 ) -> models.User:
+    pair = get_current_user_and_session(token=token, db=db)
     return pair[0]
+
+
+def get_optional_current_user(
+    token: Optional[str] = Depends(oauth2_scheme_optional),
+    db: Session = Depends(database.get_db),
+) -> Optional[models.User]:
+    """Returns authenticated User when a valid active Bearer session is sent, otherwise None."""
+    if not token:
+        return None
+    try:
+        user, _ = get_current_user_and_session(token=token, db=db)
+        return user
+    except HTTPException:
+        return None
 
 
 def require_vendor(

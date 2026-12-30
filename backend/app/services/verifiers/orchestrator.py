@@ -1,7 +1,9 @@
 import asyncio
 import json
+from datetime import date
 from typing import Any, Dict, List
 from sqlalchemy.orm import Session
+from ... import models
 from ...config import settings
 from .base import VerifierResult, check_cache, store_cache
 from .bis import verify_bis_licence
@@ -43,6 +45,57 @@ async def verify_bid_concurrently(
             continue
 
         if rtype == "LICENCE_VALID":
+            # Check vendor's own vault BIS documents first: if expired, FLAG for officer review!
+            today = date.today()
+            bis_docs = (
+                db.query(models.VendorDocument)
+                .filter(
+                    models.VendorDocument.vendor_id == vendor.id,
+                    models.VendorDocument.doc_type == "BIS_LICENCE",
+                )
+                .all()
+            )
+            expired_bis = [
+                d
+                for d in bis_docs
+                if d.status == "EXPIRED"
+                or (
+                    (d.expiry_date or d.extracted_expiry_date)
+                    and (d.expiry_date or d.extracted_expiry_date) < today
+                )
+            ]
+            if expired_bis:
+                exp_doc = expired_bis[0]
+                exp_dt = exp_doc.expiry_date or exp_doc.extracted_expiry_date
+                meta.append((rule.id, None))
+                tasks.append(
+                    _as_coro(
+                        VerifierResult(
+                            agent_name="VAULT_EXPIRY_CHECK",
+                            check_key=f"bis_{rule.rule_code}",
+                            requirement_text=rule.title,
+                            vendor_claim=f"BIS Licence: {bid.claimed_bis_licence or exp_doc.doc_number or 'Vault document'}",
+                            status="FLAGGED",
+                            finding=(
+                                f"Vendor's own BIS document '{exp_doc.title}' "
+                                f"({exp_doc.doc_number or 'unnumbered'}) is EXPIRED"
+                                + (f" as of {exp_dt.isoformat()}" if exp_dt else "")
+                                + " — flagged for officer review."
+                            ),
+                            source_name="Vendor Document Vault",
+                            source_url="",
+                            raw_json={
+                                "document_id": exp_doc.id,
+                                "doc_number": exp_doc.doc_number,
+                                "expiry_date": exp_dt.isoformat() if exp_dt else None,
+                                "vault_status": exp_doc.status,
+                            },
+                            is_simulated=False,
+                        )
+                    )
+                )
+                continue
+
             ckey = f"bis:{bid.claimed_bis_licence}:{rule.required_value}:{mode}"
             cached = check_cache(db, ckey)
             if cached:

@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 from .. import models, oauth2, schemas
@@ -132,6 +132,16 @@ async def run_full_evaluation_pipeline(
         raise HTTPException(
             status_code=409,
             detail="Checklist must be reviewed and confirmed by an officer before running evaluation.",
+        )
+    if tender.submission_deadline is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Tender must have a submission deadline set, and evaluation is allowed only after the deadline has passed.",
+        )
+    if date.today() <= tender.submission_deadline:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Evaluation is allowed only after the submission deadline ({tender.submission_deadline.isoformat()}).",
         )
 
     rules = db.query(models.TenderRule).filter(models.TenderRule.tender_id == tender_id).all()

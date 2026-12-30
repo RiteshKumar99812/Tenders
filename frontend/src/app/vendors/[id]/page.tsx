@@ -34,7 +34,13 @@ export default function PublicVendorProfilePage() {
 
       <main className="max-w-5xl mx-auto px-6 py-8 space-y-6">
         {error && (
-          <div className="card-elevated p-6 text-sm text-red-700">{error}</div>
+          <div className="card-elevated p-6 text-sm text-red-700 space-y-2">
+            <div>{error}</div>
+            <div className="flex gap-3 text-xs font-semibold">
+              <Link href="/vendor/login" className="text-[#E85527] hover:underline">Vendor Sign In</Link>
+              <Link href="/govt/login" className="text-stone-700 hover:underline">Officer Sign In</Link>
+            </div>
+          </div>
         )}
         {!data && !error && (
           <div className="text-sm text-stone-500">Loading verified profile...</div>
@@ -58,8 +64,17 @@ export default function PublicVendorProfilePage() {
                     <p className="text-sm text-stone-600">{data.profile.headline}</p>
                     <p className="text-xs text-stone-500 mt-1 inline-flex items-center gap-1">
                       <MapPin className="w-3.5 h-3.5 text-[#E85527]" />
-                      {data.profile.city}, {data.profile.state} · GSTIN:{" "}
-                      <span className="font-mono">{data.profile.gstin}</span>
+                      {data.profile.city}, {data.profile.state}
+                      {data.profile.gstin && (
+                        <>
+                          {" "}· GSTIN: <span className="font-mono">{data.profile.gstin}</span>
+                        </>
+                      )}
+                      {data.is_redacted && (
+                        <span className="ml-2 px-2 py-0.5 rounded bg-stone-100 border border-stone-200 text-[10px] font-semibold text-stone-600">
+                          Sensitive details hidden (officer/owner only)
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -110,7 +125,7 @@ export default function PublicVendorProfilePage() {
                     <div>
                       <div className="font-bold text-[#1F2421]">{c.title}</div>
                       <div className="text-stone-500 font-mono">
-                        {c.doc_number} · Exp: {formatDate(c.expiry_date)}
+                        {c.doc_number ? `${c.doc_number} · ` : ""}Exp: {formatDate(c.expiry_date)}
                       </div>
                     </div>
                     <StatusBadge status={c.status} />
