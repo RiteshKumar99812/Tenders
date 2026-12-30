@@ -25,11 +25,11 @@ export default function VendorNotificationsPage() {
     setScanning(true);
     setScanMsg("");
     try {
-      const r = await apiFetch<{ new_alerts_created: number }>(
+      const r = await apiFetch<{ in_app_sent: number; emails_sent: number }>(
         "/api/notifications/scan-expiries",
         { method: "POST" }
       );
-      setScanMsg(`Expiry scan complete — ${r.new_alerts_created} new alert(s) triggered.`);
+      setScanMsg(`Expiry scan complete — ${r.in_app_sent} in-app alert(s) and ${r.emails_sent} email(s) sent.`);
       await load();
     } finally {
       setScanning(false);

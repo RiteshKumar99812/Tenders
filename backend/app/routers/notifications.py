@@ -68,5 +68,5 @@ def trigger_expiry_scan(
     current_user: models.User = Depends(oauth2.get_current_user),
     db: Session = Depends(get_db),
 ):
-    new_alerts = scan_document_expiries(db)
-    return {"new_alerts_created": new_alerts}
+    """Triggers deduplicated 60/30/7/0-day expiry alert scan (in-app + email)."""
+    return scan_document_expiries(db)

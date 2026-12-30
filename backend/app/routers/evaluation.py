@@ -1,21 +1,16 @@
 import json
-import re
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 from .. import models, oauth2, schemas
 from ..config import settings
 from ..database import get_db
-from ..services.ai_models import (
-    generate_tender_executive_summary,
-    generate_vendor_improvement_plan,
-)
+from ..services.ai_provider import ai_provider
 from ..services.notification_service import create_notification, log_audit
 from ..services.pdf_service import generate_evaluation_pdf
 from ..services.rules_engine import evaluate_and_rank_bids
-from ..services.verification_agents import run_all_agents_for_bid
+from ..services.upload_security import validate_and_save_upload
+from ..services.verifiers.orchestrator import verify_bid_concurrently
 
 router = APIRouter(prefix="/api/evaluation", tags=["Evaluation & Verification"])
 
@@ -36,6 +31,8 @@ def _serialize_bid(b: models.Bid) -> dict:
                 "status": c.status,
                 "source_name": c.source_name,
                 "source_url": c.source_url,
+                "is_simulated": c.is_simulated,
+                "cached_hit": c.cached_hit,
                 "valid_from": c.valid_from,
                 "valid_to": c.valid_to,
                 "confidence": c.confidence,
@@ -46,8 +43,9 @@ def _serialize_bid(b: models.Bid) -> dict:
                         "id": ev.id,
                         "check_id": ev.check_id,
                         "artifact_type": ev.artifact_type,
-                        "image_url": f"/media/{ev.file_path}",
+                        "image_url": f"/api/files/evidence/{ev.id}" if not ev.file_path.startswith("http") else ev.file_path,
                         "source_url": ev.source_url,
+                        "is_simulated": ev.is_simulated,
                         "notes": ev.notes,
                         "captured_at": ev.captured_at,
                     }
@@ -78,6 +76,8 @@ def _serialize_bid(b: models.Bid) -> dict:
         "financial_score": b.financial_score,
         "composite_score": b.composite_score,
         "ai_verdict_summary": b.ai_verdict_summary,
+        "ai_explanation_provider": b.ai_explanation_provider,
+        "ai_explanation_fallback": b.ai_explanation_fallback,
         "improvement_feedback": b.improvement_feedback,
         "officer_decision": b.officer_decision,
         "officer_reason": b.officer_reason,
@@ -96,7 +96,7 @@ def get_tender_bids(
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
     bids = db.query(models.Bid).filter(models.Bid.tender_id == tender_id).all()
-    order = {"AWARDED": 0, "QUALIFIED": 1, "VERIFIED": 2, "FLAGGED": 3, "SUBMITTED": 4, "DISQUALIFIED": 5, "REJECTED": 6}
+    order = {"AWARDED": 0, "QUALIFIED": 1, "MANUAL_REQUIRED": 2, "FLAGGED": 3, "SUBMITTED": 4, "DISQUALIFIED": 5, "REJECTED": 6}
     bids.sort(key=lambda b: (order.get(b.status, 9), -b.composite_score, b.quoted_price))
     return {
         "tender_id": tender.id,
@@ -104,8 +104,12 @@ def get_tender_bids(
         "evaluation_method": tender.evaluation_method,
         "price_benchmark": tender.price_benchmark,
         "price_unit": tender.price_unit,
+        "checklist_confirmed": tender.checklist_confirmed,
+        "verification_mode_used": tender.verification_mode_used,
         "ai_summary": tender.ai_summary,
         "ai_model_used": tender.ai_model_used,
+        "ai_fallback_used": tender.ai_fallback_used,
+        "ai_error": tender.ai_error,
         "bids": [_serialize_bid(b) for b in bids],
     }
 
@@ -118,137 +122,169 @@ async def run_full_evaluation_pipeline(
     db: Session = Depends(get_db),
 ):
     """
-    Runs TenderLens Stages 2, 3 & 4:
-      2. VERIFY — Parallel TinyFish-style Licence, Company & Price/Fraud agents per bid (asyncio.gather)
-      3. COMPLY — Deterministic Python rules engine grades PASS/FAIL/FLAGGED/MANUAL_REQUIRED & ranks L1/QCBS
-      4. RECOMMEND — Generates explainable executive summary + vendor improvement post-mortems
+    Non-negotiable Rule #5: Evaluation CANNOT run until officer explicitly confirmed the checklist.
+    NEVER auto-confirms `checklist_confirmed`.
     """
     tender = db.query(models.Tender).filter(models.Tender.id == tender_id).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
+    if not tender.checklist_confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail="Checklist must be reviewed and confirmed by an officer before running evaluation.",
+        )
+
     rules = db.query(models.TenderRule).filter(models.TenderRule.tender_id == tender_id).all()
+    if not rules:
+        raise HTTPException(status_code=400, detail="Tender has no confirmed compliance rules.")
     bids = db.query(models.Bid).filter(models.Bid.tender_id == tender_id).all()
     if not bids:
-        raise HTTPException(status_code=400, detail="No bids submitted on this tender yet")
+        raise HTTPException(status_code=400, detail="No bids submitted on this tender yet.")
+
+    mode = settings.verification_mode
+    if payload.verification_mode in ("live", "demo") and settings.is_local:
+        mode = payload.verification_mode
 
     vendor_map = {v.id: v for v in db.query(models.VendorProfile).all()}
+    run_budget = {"remaining": settings.verification_max_runs_per_eval}
 
     for bid in bids:
         vendor = vendor_map.get(bid.vendor_id)
         if not vendor:
             continue
-        docs = db.query(models.VendorDocument).filter(models.VendorDocument.vendor_id == vendor.id).all()
-
-        # Clear previous checks so re-running is clean and deterministic
         db.query(models.VerificationCheck).filter(models.VerificationCheck.bid_id == bid.id).delete()
         db.flush()
 
-        agent_outputs = await run_all_agents_for_bid(bid, vendor, docs, tender, bids, vendor_map, rules)
-        for out in agent_outputs:
+        pairs = await verify_bid_concurrently(
+            db, bid, vendor, tender, bids, vendor_map, rules, mode, run_budget
+        )
+        for rule_id, vr in pairs:
             chk = models.VerificationCheck(
                 bid_id=bid.id,
-                rule_id=out["rule_id"],
-                agent_name=out["agent_name"],
-                check_key=out["check_key"],
-                requirement_text=out["requirement_text"],
-                vendor_claim=out["vendor_claim"],
-                agent_finding=out["agent_finding"],
-                status=out["status"],
-                source_name=out["source_name"],
-                source_url=out["source_url"],
-                valid_from=out["valid_from"],
-                valid_to=out["valid_to"],
-                confidence=out["confidence"],
-                raw_json=out["raw_json"],
+                rule_id=rule_id,
+                agent_name=vr.agent_name,
+                check_key=vr.check_key,
+                requirement_text=vr.requirement_text,
+                vendor_claim=vr.vendor_claim,
+                agent_finding=vr.finding,
+                status=vr.status,
+                source_name=vr.source_name,
+                source_url=vr.source_url,
+                is_simulated=vr.is_simulated,
+                cached_hit=vr.cached_hit,
+                valid_from=vr.valid_from,
+                valid_to=vr.valid_to,
+                confidence=vr.confidence,
+                raw_json=json.dumps(vr.raw_json),
             )
             db.add(chk)
             db.flush()
-            if out.get("proof_path"):
+            if vr.evidence_url:
                 db.add(
                     models.EvidenceArtifact(
                         check_id=chk.id,
-                        artifact_type="AGENT_SCREENSHOT",
-                        file_path=out["proof_path"],
-                        source_url=out["source_url"],
-                        notes=f"Auto-captured by {out['agent_name']}",
+                        artifact_type="TINYFISH_CAPTURE",
+                        file_path=vr.evidence_url,
+                        source_url=vr.source_url,
+                        is_simulated=vr.is_simulated,
+                        notes=f"Captured by {vr.agent_name}",
                     )
                 )
 
     db.flush()
-    db.refresh(tender)
     bids = db.query(models.Bid).filter(models.Bid.tender_id == tender_id).all()
 
-    # Stage 3: Deterministic Rules Engine
+    # Deterministic rules engine decides pass/fail & ranking
     evaluate_and_rank_bids(tender, bids, rules)
 
-    # Stage 4: AI Explainable Summary + Vendor LinkedIn Improvement Post-Mortems
-    summary, model_used = generate_tender_executive_summary(tender, bids, provider=payload.ai_provider)
-    tender.ai_summary = summary
-    tender.ai_model_used = model_used
+    # Groq explains outcomes (never decides them)
+    bids_snap = [
+        {
+            "vendor": b.vendor.company_name if b.vendor else b.vendor_id,
+            "quoted_price": b.quoted_price,
+            "status": b.status,
+            "rank": b.rank_label,
+            "tech_score": b.technical_score,
+            "composite_score": b.composite_score,
+        }
+        for b in bids
+    ]
+    exp_res = await ai_provider.explain_evaluation(tender.title, tender.evaluation_method, bids_snap)
+    tender.ai_summary = exp_res.data.summary
+    tender.ai_model_used = exp_res.model_used
+    tender.ai_fallback_used = exp_res.fallback_used
+    tender.ai_error = exp_res.error_detail
+    tender.verification_mode_used = mode
     tender.status = "EVALUATED"
-    tender.checklist_confirmed = True
 
+    # Failure-linked vendor coaching strictly from each bid's actual checks
     for bid in bids:
-        vendor = vendor_map.get(bid.vendor_id)
-        if not vendor:
+        v = vendor_map.get(bid.vendor_id)
+        if not v:
             continue
-        feedback = generate_vendor_improvement_plan(
-            vendor.company_name, tender.title, bid.status, bid.checks, provider=payload.ai_provider
-        )
-        bid.improvement_feedback = json.dumps(feedback)
-        failed_cnt = sum(1 for c in bid.checks if c.status == "FAIL")
-        flagged_cnt = sum(1 for c in bid.checks if c.status == "FLAGGED")
-        bid.ai_verdict_summary = (
-            f"{bid.rank_label}: {sum(1 for c in bid.checks if c.status == 'PASS')}/{len(bid.checks)} checks passed"
-            + (f", {failed_cnt} failed" if failed_cnt else "")
-            + (f", {flagged_cnt} flagged" if flagged_cnt else "")
-        )
+        actual_checks = [
+            {"requirement": c.requirement_text, "status": c.status, "finding": c.agent_finding}
+            for c in bid.checks
+        ]
+        coach_res = await ai_provider.generate_vendor_coaching(v.company_name, tender.title, bid.status, actual_checks)
+        bid.improvement_feedback = json.dumps(coach_res.data.model_dump())
+        bid.ai_explanation_provider = coach_res.model_used
+        bid.ai_explanation_fallback = coach_res.fallback_used
+        passed = sum(1 for c in bid.checks if c.status == "PASS")
+        failed = sum(1 for c in bid.checks if c.status == "FAIL")
+        mr = sum(1 for c in bid.checks if c.status == "MANUAL_REQUIRED")
+        bid.ai_verdict_summary = f"{bid.rank_label}: {passed}/{len(bid.checks)} PASS, {failed} FAIL, {mr} MANUAL"
 
     log_audit(
         db,
-        "EVALUATION_PIPELINE_RUN",
+        "EVALUATION_RUN",
         "TENDER",
         tender.id,
-        f"Ran 3 parallel agents + deterministic {tender.evaluation_method} engine on {len(bids)} bids ({model_used})",
+        f"mode={mode}, runs_used={settings.verification_max_runs_per_eval - run_budget['remaining']}, fallback={exp_res.fallback_used}",
         actor=current_user,
     )
     db.commit()
-
     return get_tender_bids(tender_id, current_user=current_user, db=db)
 
 
 @router.post("/checks/{check_id}/manual-proof")
 async def upload_manual_proof(
     check_id: int,
-    new_status: str = Form(...),  # PASS | FAIL | FLAGGED
+    new_status: str = Form(...),
     notes: str = Form(...),
-    file: Optional[UploadFile] = File(None),
+    file: UploadFile = File(...),  # Proof file is MANDATORY for officer override!
     current_user: models.User = Depends(oauth2.require_govt_officer),
     db: Session = Depends(get_db),
 ):
+    """Officer override requires BOTH a written reason AND an uploaded proof file (PDF/JPG/PNG)."""
+    if len(notes.strip()) < 5:
+        raise HTTPException(status_code=400, detail="A written reason (min 5 chars) is required for override.")
+    st_up = new_status.upper()
+    if st_up not in ("PASS", "FAIL", "FLAGGED"):
+        raise HTTPException(status_code=400, detail="Override status must be PASS, FAIL, or FLAGGED.")
+
     chk = db.query(models.VerificationCheck).filter(models.VerificationCheck.id == check_id).first()
     if not chk:
         raise HTTPException(status_code=404, detail="Verification check not found")
 
-    if file and file.filename:
-        ev_dir = Path(settings.storage_dir) / "evidence"
-        ev_dir.mkdir(parents=True, exist_ok=True)
-        safe = re.sub(r"[^a-zA-Z0-9._-]", "_", file.filename)
-        fname = f"manual_chk{chk.id}_{int(datetime.now(timezone.utc).timestamp())}_{safe}"
-        (ev_dir / fname).write_bytes(await file.read())
-        db.add(
-            models.EvidenceArtifact(
-                check_id=chk.id,
-                artifact_type="MANUAL_UPLOAD",
-                file_path=f"evidence/{fname}",
-                source_url="Officer Manual Verification",
-                uploaded_by_id=current_user.id,
-                notes=notes,
-            )
+    rel_path, orig_name, _, _ = await validate_and_save_upload(
+        file, subdir="evidence", prefix=f"override_chk{chk.id}"
+    )
+    db.add(
+        models.EvidenceArtifact(
+            check_id=chk.id,
+            artifact_type="MANUAL_UPLOAD",
+            file_path=rel_path,
+            source_url="Officer Manual Verification",
+            uploaded_by_id=current_user.id,
+            is_simulated=False,
+            notes=f"{current_user.email}: {notes}",
         )
+    )
 
-    chk.status = new_status.upper() if new_status.upper() in ("PASS", "FAIL", "FLAGGED") else chk.status
-    chk.agent_finding = f"[Officer Manual Override] {notes}"
+    chk.status = st_up
+    chk.is_simulated = False
+    chk.agent_finding = f"[Officer {current_user.full_name} ({current_user.email}) Override] {notes}"
     chk.confidence = 1.0
     db.flush()
 
@@ -257,12 +293,13 @@ async def upload_manual_proof(
     all_bids = db.query(models.Bid).filter(models.Bid.tender_id == tender.id).all()
     rules = db.query(models.TenderRule).filter(models.TenderRule.tender_id == tender.id).all()
     evaluate_and_rank_bids(tender, all_bids, rules)
+
     log_audit(
         db,
-        "MANUAL_PROOF_OVERRIDE",
+        "OFFICER_CHECK_OVERRIDE",
         "VERIFICATION_CHECK",
         chk.id,
-        f"Officer set status={chk.status} on bid #{bid.id}: {notes}",
+        f"bid={bid.id} set {st_up} with proof={orig_name}; reason={notes}",
         actor=current_user,
     )
     db.commit()
@@ -282,7 +319,7 @@ def officer_decide_bid(
 
     dec = payload.decision.upper()
     if dec not in ("APPROVED", "REJECTED", "FLAGGED_COMMITTEE"):
-        raise HTTPException(status_code=400, detail="Decision must be APPROVED, REJECTED, or FLAGGED_COMMITTEE")
+        raise HTTPException(status_code=400, detail="Invalid decision value.")
 
     bid.officer_decision = dec
     bid.officer_reason = payload.reason
@@ -294,13 +331,13 @@ def officer_decide_bid(
         bid.status = "AWARDED"
         tender.status = "AWARDED"
         tender.awarded_bid_id = bid.id
-        sev, title = "SUCCESS", f"Bid Approved / Recommended: {tender.tender_ref}"
+        sev, title = "SUCCESS", f"Bid Approved: {tender.tender_ref}"
     elif dec == "REJECTED":
         bid.status = "REJECTED"
-        sev, title = "CRITICAL", f"Bid Disqualified by Officer: {tender.tender_ref}"
+        sev, title = "CRITICAL", f"Bid Disqualified: {tender.tender_ref}"
     else:
         bid.status = "FLAGGED"
-        sev, title = "WARNING", f"Bid Sent to Committee Review: {tender.tender_ref}"
+        sev, title = "WARNING", f"Bid Escalated to Committee: {tender.tender_ref}"
 
     if bid.vendor:
         create_notification(
@@ -309,7 +346,7 @@ def officer_decide_bid(
             "BID_UPDATE",
             sev,
             title,
-            f"Decision: {dec}. Reason: {payload.reason}. View improvement insights in your Vendor Profile.",
+            f"Decision: {dec}. Reason: {payload.reason}",
             "/vendor/profile",
         )
 
@@ -318,7 +355,7 @@ def officer_decide_bid(
         f"OFFICER_DECISION_{dec}",
         "BID",
         bid.id,
-        f"{tender.tender_ref} | {bid.vendor.company_name if bid.vendor else bid.vendor_id} — {payload.reason}",
+        f"{tender.tender_ref} | {payload.reason}",
         actor=current_user,
     )
     db.commit()

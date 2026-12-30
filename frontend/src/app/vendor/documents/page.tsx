@@ -2,16 +2,16 @@
 
 import { useEffect, useState } from "react";
 import {
-  Eye,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Download,
   FileCheck2,
   Trash2,
   Upload,
-  Clock,
-  ShieldCheck,
-  X,
 } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
-import { apiFetch, formatDate, mediaUrl } from "@/lib/api";
+import { apiFetch, downloadProtectedFile, formatDate } from "@/lib/api";
 import { VendorDocument } from "@/lib/types";
 
 const DOC_TYPES = [
@@ -29,7 +29,14 @@ export default function VendorDocumentsPage() {
   const [docs, setDocs] = useState<VendorDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [proofModalDoc, setProofModalDoc] = useState<VendorDocument | null>(null);
+  const [confirmDoc, setConfirmDoc] = useState<VendorDocument | null>(null);
+  const [confirmForm, setConfirmForm] = useState({
+    doc_number: "",
+    issuing_authority: "",
+    product_code: "",
+    issue_date: "",
+    expiry_date: "",
+  });
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
@@ -40,7 +47,6 @@ export default function VendorDocumentsPage() {
     product_code: "",
     issue_date: "",
     expiry_date: "",
-    ai_provider: "auto",
   });
   const [file, setFile] = useState<File | null>(null);
 
@@ -49,6 +55,8 @@ export default function VendorDocumentsPage() {
     try {
       const list = await apiFetch<VendorDocument[]>("/api/vendor/documents");
       setDocs(list);
+    } catch (e: any) {
+      setErr(e.message || "Failed to load documents");
     } finally {
       setLoading(false);
     }
@@ -60,6 +68,10 @@ export default function VendorDocumentsPage() {
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
+    if (!file) {
+      setErr("Please attach a PDF, JPG, or PNG file.");
+      return;
+    }
     setSubmitting(true);
     setMsg("");
     setErr("");
@@ -68,30 +80,55 @@ export default function VendorDocumentsPage() {
       Object.entries(form).forEach(([k, v]) => {
         if (v) fd.append(k, v);
       });
-      if (file) fd.append("file", file);
+      fd.append("file", file);
 
       const created = await apiFetch<VendorDocument>("/api/vendor/documents", {
         method: "POST",
         body: fd,
       });
       setMsg(
-        `Verified "${created.title}" → Status: ${created.status}. Audit screenshot proof generated!`
+        `Uploaded "${created.title}". Please review and confirm extracted fields below. Status remains MANUAL_REQUIRED until verified by a real source or officer.`
       );
-      setForm({
-        doc_type: "BIS_LICENCE",
-        title: "",
-        doc_number: "",
-        product_code: "",
-        issue_date: "",
-        expiry_date: "",
-        ai_provider: "auto",
-      });
+      setForm({ doc_type: "BIS_LICENCE", title: "", doc_number: "", product_code: "", issue_date: "", expiry_date: "" });
       setFile(null);
       await loadDocs();
     } catch (error: any) {
       setErr(error.message || "Upload failed");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function openConfirm(d: VendorDocument) {
+    setConfirmDoc(d);
+    setConfirmForm({
+      doc_number: d.extracted_doc_number || d.doc_number || "",
+      issuing_authority: d.extracted_authority || d.issuing_authority || "",
+      product_code: d.extracted_product_code || d.product_code || "",
+      issue_date: d.extracted_issue_date || d.issue_date || "",
+      expiry_date: d.extracted_expiry_date || d.expiry_date || "",
+    });
+  }
+
+  async function handleConfirmSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!confirmDoc) return;
+    try {
+      await apiFetch(`/api/vendor/documents/${confirmDoc.id}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          doc_number: confirmForm.doc_number || null,
+          issuing_authority: confirmForm.issuing_authority || null,
+          product_code: confirmForm.product_code || null,
+          issue_date: confirmForm.issue_date || null,
+          expiry_date: confirmForm.expiry_date || null,
+        }),
+      });
+      setConfirmDoc(null);
+      setMsg("Confirmed extracted metadata (still treated as a claim until verified on registry or by officer).");
+      await loadDocs();
+    } catch (e: any) {
+      setErr(e.message || "Confirmation failed");
     }
   }
 
@@ -104,256 +141,131 @@ export default function VendorDocumentsPage() {
     <div className="space-y-6">
       <div>
         <div className="text-xs font-bold uppercase tracking-widest text-[#E85527]">
-          Document Vault & Expiry Tracker
+          Protected Document Vault & Expiry Tracker
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2421]">
-          Verify Once, Stay Bid-Ready
+          Upload, Extract & Confirm
         </h1>
         <p className="text-sm text-stone-500 mt-1">
-          Every uploaded certificate is checked by AI extraction + verification
-          agents, tracked for expiry, and saved with an immutable proof screenshot.
+          Accepts PDF, JPG, or PNG only (max 10 MB). Vendor-typed values are recorded as claims — never proof — until verified by a live registry or named officer.
         </p>
       </div>
 
-      {/* Upload Form */}
       <form onSubmit={handleUpload} className="card-elevated p-6 space-y-4">
         <div className="flex items-center gap-2 text-sm font-bold text-[#1F2421]">
           <Upload className="w-4 h-4 text-[#E85527]" />
-          Upload & Verify New Compliance Document
+          Upload Compliance Document (PDF / JPG / PNG)
         </div>
-        {msg && (
-          <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">
-            {msg}
-          </div>
-        )}
-        {err && (
-          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5">
-            {err}
-          </div>
-        )}
+        {msg && <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">{msg}</div>}
+        {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5">{err}</div>}
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1">
-              Document Type
-            </label>
-            <select
-              value={form.doc_type}
-              onChange={(e) => setForm({ ...form, doc_type: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm"
-            >
-              {DOC_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1">
-              Title *
-            </label>
-            <input
-              required
-              placeholder="e.g. Renewed BIS Licence IS 269:2015"
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1">
-              Document / Licence No.
-            </label>
-            <input
-              placeholder="e.g. CM/L-9910234"
-              value={form.doc_number}
-              onChange={(e) => setForm({ ...form, doc_number: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1">
-              Product / IS Standard Code
-            </label>
-            <input
-              placeholder="e.g. IS 269:2015"
-              value={form.product_code}
-              onChange={(e) =>
-                setForm({ ...form, product_code: e.target.value })
-              }
-              className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1">
-              Issue Date
-            </label>
-            <input
-              type="date"
-              value={form.issue_date}
-              onChange={(e) => setForm({ ...form, issue_date: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-stone-600 mb-1">
-              Expiry Date (for Auto Alerts)
-            </label>
-            <input
-              type="date"
-              value={form.expiry_date}
-              onChange={(e) =>
-                setForm({ ...form, expiry_date: e.target.value })
-              }
-              className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-            />
-          </div>
+          <select value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 bg-white text-sm">
+            {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+          <input required placeholder="Document Title *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+          <input placeholder="Claimed Doc No. (optional)" value={form.doc_number} onChange={(e) => setForm({ ...form, doc_number: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+          <input placeholder="Claimed IS / Scope Code" value={form.product_code} onChange={(e) => setForm({ ...form, product_code: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+          <input type="date" value={form.issue_date} onChange={(e) => setForm({ ...form, issue_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" title="Claimed Issue Date" />
+          <input type="date" value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" title="Claimed Expiry Date" />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.txt"
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
-              className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-stone-200 file:text-stone-800 file:font-semibold"
-            />
-            <select
-              value={form.ai_provider}
-              onChange={(e) =>
-                setForm({ ...form, ai_provider: e.target.value })
-              }
-              className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
-            >
-              <option value="auto">AI Model: Auto</option>
-              <option value="local">Local NLP Engine</option>
-              <option value="gemini">Gemini 2.5 Flash</option>
-              <option value="openai">GPT-4o Mini</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="btn-ember px-5 py-2.5 text-sm inline-flex items-center gap-2"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            {submitting ? "Verifying..." : "Upload & Verify"}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <input type="file" required accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-stone-200 file:text-stone-800 file:font-semibold" />
+          <button type="submit" disabled={submitting} className="btn-ember px-5 py-2.5 text-sm">
+            {submitting ? "Uploading & Extracting..." : "Upload & Extract Metadata"}
           </button>
         </div>
       </form>
 
-      {/* Vault List */}
       <div className="card-elevated overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
-          <h2 className="text-base font-bold text-[#1F2421] inline-flex items-center gap-2">
-            <FileCheck2 className="w-4 h-4 text-[#E85527]" />
-            Stored Vault Records ({docs.length})
-          </h2>
+        <div className="px-6 py-4 border-b border-stone-200 flex items-center gap-2 font-bold text-sm text-[#1F2421]">
+          <FileCheck2 className="w-4 h-4 text-[#E85527]" />
+          Stored Documents ({docs.length})
         </div>
         {loading ? (
           <div className="p-6 text-sm text-stone-500">Loading documents...</div>
         ) : docs.length === 0 ? (
-          <div className="p-8 text-center text-sm text-stone-500">
-            No documents uploaded yet. Add your BIS, GST, or ISO certificates above.
-          </div>
+          <div className="p-8 text-center text-sm text-stone-500">No documents uploaded yet.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead>
-                <tr className="bg-stone-50 text-stone-500 text-xs uppercase border-b border-stone-200">
-                  <th className="py-3 px-4">Document</th>
-                  <th className="py-3 px-4">Number / Code</th>
-                  <th className="py-3 px-4">Expiry & Countdown</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Proof / Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-200">
-                {docs.map((d) => (
-                  <tr key={d.id} className="hover:bg-stone-50/60">
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-[#1F2421]">{d.title}</div>
-                      <div className="text-xs text-stone-500">
-                        {d.doc_type.replace(/_/g, " ")} · {d.ai_model_used || "Verified"}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-stone-700">
-                      <div>{d.doc_number || "-"}</div>
-                      {d.product_code && (
-                        <div className="text-stone-400">{d.product_code}</div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-xs">
-                      <div className="font-medium text-stone-800">
-                        {formatDate(d.expiry_date)}
-                      </div>
-                      {d.days_remaining !== null && d.days_remaining !== undefined && (
-                        <div
-                          className={`inline-flex items-center gap-1 mt-0.5 font-semibold ${
-                            d.days_remaining < 0
-                              ? "text-red-600"
-                              : d.days_remaining <= 60
-                              ? "text-amber-700"
-                              : "text-emerald-700"
-                          }`}
-                        >
-                          <Clock className="w-3 h-3" />
-                          {d.days_remaining < 0
-                            ? `Expired ${Math.abs(d.days_remaining)}d ago`
-                            : `${d.days_remaining}d left`}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <StatusBadge status={d.status} />
-                    </td>
-                    <td className="py-3.5 px-4 text-right space-x-2">
-                      {d.proof_image_url && (
-                        <button
-                          onClick={() => setProofModalDoc(d)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-xs font-semibold text-stone-700"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> Proof
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleDelete(d.id)}
-                        className="p-1.5 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50"
-                        title="Remove"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="divide-y divide-stone-200">
+            {docs.map((d) => (
+              <div key={d.id} className="p-5 flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5 max-w-2xl">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#1F2421]">{d.title}</span>
+                    <StatusBadge status={d.status} />
+                    {d.is_simulated && (
+                      <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold">SIMULATED</span>
+                    )}
+                    {d.vendor_confirmed ? (
+                      <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Fields Confirmed
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-amber-700">Needs Vendor Confirmation</span>
+                    )}
+                  </div>
+                  {d.ai_fallback_used && (
+                    <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5">
+                      <AlertTriangle className="w-3 h-3" /> Local fallback used ({d.ai_error || "GEMINI_API_KEY not set"})
+                    </div>
+                  )}
+                  <div className="text-xs text-stone-600">
+                    Claimed No: <span className="font-mono">{d.doc_number || "-"}</span> · Extracted No: <span className="font-mono">{d.extracted_doc_number || "-"}</span>
+                    {d.ocr_used && <span className="ml-2 px-1.5 py-0.5 rounded bg-stone-100 text-[10px] font-bold">OCR</span>}
+                  </div>
+                  <div className="text-xs text-stone-500 flex items-center gap-2">
+                    <span>Expiry: {formatDate(d.expiry_date || d.extracted_expiry_date)}</span>
+                    {d.days_remaining !== null && d.days_remaining !== undefined && (
+                      <span className={`inline-flex items-center gap-1 font-semibold ${d.days_remaining < 0 ? "text-red-600" : d.days_remaining <= 60 ? "text-amber-700" : "text-emerald-700"}`}>
+                        <Clock className="w-3 h-3" />
+                        {d.days_remaining < 0 ? `Expired ${Math.abs(d.days_remaining)}d ago` : `${d.days_remaining}d left`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!d.vendor_confirmed && (
+                    <button onClick={() => openConfirm(d)} className="btn-charcoal px-3 py-1.5 text-xs">
+                      Confirm Extracted Fields
+                    </button>
+                  )}
+                  {d.file_download_url && (
+                    <button
+                      onClick={() => downloadProtectedFile(d.file_download_url!, d.original_filename || `doc_${d.id}`)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-xs font-semibold text-stone-700"
+                    >
+                      <Download className="w-3.5 h-3.5" /> File
+                    </button>
+                  )}
+                  <button onClick={() => handleDelete(d.id)} className="p-1.5 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
 
-      {/* Proof Modal */}
-      {proofModalDoc && (
+      {confirmDoc && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl border border-stone-200">
-            <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between">
-              <div className="font-bold text-sm text-[#1F2421]">
-                Verification Proof — {proofModalDoc.title}
-              </div>
-              <button
-                onClick={() => setProofModalDoc(null)}
-                className="p-1.5 rounded-lg hover:bg-stone-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
+          <form onSubmit={handleConfirmSubmit} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-3 shadow-2xl border border-stone-200">
+            <h3 className="text-lg font-extrabold text-[#1F2421]">Confirm Extracted Fields</h3>
+            <p className="text-xs text-stone-500">
+              Review what AI extracted from <strong>{confirmDoc.original_filename}</strong>. Confirmed fields remain claims until verified against a live registry or by an officer.
+            </p>
+            <input placeholder="Document Number" value={confirmForm.doc_number} onChange={(e) => setConfirmForm({ ...confirmForm, doc_number: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+            <input placeholder="Issuing Authority" value={confirmForm.issuing_authority} onChange={(e) => setConfirmForm({ ...confirmForm, issuing_authority: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+            <input placeholder="Product / IS Code" value={confirmForm.product_code} onChange={(e) => setConfirmForm({ ...confirmForm, product_code: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="date" value={confirmForm.issue_date} onChange={(e) => setConfirmForm({ ...confirmForm, issue_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
+              <input type="date" value={confirmForm.expiry_date} onChange={(e) => setConfirmForm({ ...confirmForm, expiry_date: e.target.value })} className="px-3 py-2 rounded-lg border border-stone-300 text-sm" />
             </div>
-            <div className="p-4 bg-stone-100">
-              <img
-                src={mediaUrl(proofModalDoc.proof_image_url)}
-                alt="Document proof"
-                className="w-full h-auto rounded-lg border border-stone-200"
-              />
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setConfirmDoc(null)} className="px-4 py-2 text-xs font-semibold text-stone-600">Cancel</button>
+              <button type="submit" className="btn-ember px-4 py-2 text-xs">Confirm Fields</button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

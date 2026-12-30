@@ -1,45 +1,54 @@
 import json
-import re
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from typing import Optional
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from .. import models, oauth2, schemas
 from ..config import settings
 from ..database import get_db
-from ..services.ai_models import extract_document_fields, generate_vendor_improvement_plan
-from ..services.evidence_gen import generate_evidence_screenshot
-from ..services.notification_service import (
-    create_notification,
-    log_audit,
-    recompute_vendor_readiness,
-)
-from ..services.pdf_service import extract_text_from_file
+from ..services.ai_provider import ai_provider
+from ..services.notification_service import log_audit, recompute_vendor_readiness
+from ..services.pdf_service import extract_text_with_ocr
+from ..services.upload_security import validate_and_save_upload
 
 router = APIRouter(prefix="/api/vendor", tags=["Vendor Portal"])
 
 
 def _serialize_doc(doc: models.VendorDocument) -> dict:
-    days_remaining = (doc.expiry_date - date.today()).days if doc.expiry_date else None
+    eff_expiry = doc.expiry_date or doc.extracted_expiry_date
+    days_remaining = (eff_expiry - date.today()).days if eff_expiry else None
     return {
         "id": doc.id,
         "vendor_id": doc.vendor_id,
         "doc_type": doc.doc_type,
-        "doc_number": doc.doc_number,
         "title": doc.title,
+        # Vendor claims (NOT proof)
+        "doc_number": doc.doc_number,
         "issuing_authority": doc.issuing_authority,
         "product_code": doc.product_code,
         "issue_date": doc.issue_date,
         "expiry_date": doc.expiry_date,
+        # AI extracted fields (pending vendor confirm)
+        "extracted_doc_number": doc.extracted_doc_number,
+        "extracted_authority": doc.extracted_authority,
+        "extracted_product_code": doc.extracted_product_code,
+        "extracted_issue_date": doc.extracted_issue_date,
+        "extracted_expiry_date": doc.extracted_expiry_date,
+        "vendor_confirmed": doc.vendor_confirmed,
         "days_remaining": days_remaining,
-        "file_path": f"/media/{doc.file_path}" if doc.file_path else None,
+        "file_download_url": f"/api/files/documents/{doc.id}" if doc.file_path else None,
+        "original_filename": doc.original_filename,
+        "mime_type": doc.mime_type,
+        "file_size_bytes": doc.file_size_bytes,
+        "ocr_used": doc.ocr_used,
         "status": doc.status,
         "verification_notes": doc.verification_notes,
         "source_url": doc.source_url,
-        "proof_image_url": f"/media/{doc.proof_image_path}" if doc.proof_image_path else None,
-        "confidence": doc.confidence,
+        "is_simulated": doc.is_simulated,
         "ai_model_used": doc.ai_model_used,
+        "ai_fallback_used": doc.ai_fallback_used,
+        "ai_error": doc.ai_error,
         "verified_at": doc.verified_at,
         "created_at": doc.created_at,
     }
@@ -63,7 +72,7 @@ def get_my_profile(
     docs = (
         db.query(models.VendorDocument)
         .filter(models.VendorDocument.vendor_id == vp.id)
-        .order_by(models.VendorDocument.expiry_date.asc().nullslast())
+        .order_by(models.VendorDocument.created_at.desc())
         .all()
     )
     exps = (
@@ -88,11 +97,7 @@ def get_my_profile(
                 parsed_feedback = json.loads(b.improvement_feedback)
             except Exception:
                 parsed_feedback = {"summary": b.improvement_feedback, "issues": [], "recommended_actions": []}
-        elif b.checks:
-            parsed_feedback = generate_vendor_improvement_plan(
-                vp.company_name, tender.title if tender else "Tender", b.status, b.checks
-            )
-        if parsed_feedback and (parsed_feedback.get("issues") or b.status in ("DISQUALIFIED", "FLAGGED", "REJECTED")):
+        if parsed_feedback and (parsed_feedback.get("issues") or b.status in ("DISQUALIFIED", "FLAGGED", "REJECTED", "MANUAL_REQUIRED")):
             improvement_items.append(
                 {
                     "bid_id": b.id,
@@ -101,6 +106,8 @@ def get_my_profile(
                     "tender_title": tender.title if tender else "",
                     "status": b.status,
                     "rank_label": b.rank_label,
+                    "fallback_used": b.ai_explanation_fallback,
+                    "provider_used": b.ai_explanation_provider,
                     "feedback": parsed_feedback,
                 }
             )
@@ -137,6 +144,7 @@ def get_my_profile(
             "qualified": sum(1 for b in bids if b.status == "QUALIFIED"),
             "disqualified": sum(1 for b in bids if b.status in ("DISQUALIFIED", "REJECTED")),
             "flagged": sum(1 for b in bids if b.status == "FLAGGED"),
+            "manual_review": sum(1 for b in bids if b.status == "MANUAL_REQUIRED"),
             "verified_docs": sum(1 for d in docs if d.status == "VERIFIED"),
             "expiring_docs": sum(1 for d in docs if d.status == "EXPIRING_SOON"),
             "expired_docs": sum(1 for d in docs if d.status == "EXPIRED"),
@@ -154,7 +162,7 @@ def update_my_profile(
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(vp, k, v)
     recompute_vendor_readiness(db, vp)
-    log_audit(db, "VENDOR_PROFILE_UPDATED", "VENDOR", vp.id, "Updated company LinkedIn profile", actor=current_user)
+    log_audit(db, "VENDOR_PROFILE_UPDATED", "VENDOR", vp.id, "Updated vendor profile", actor=current_user)
     db.commit()
     db.refresh(vp)
     return vp
@@ -212,7 +220,7 @@ def list_my_documents(
 
 
 @router.post("/documents", status_code=201)
-async def upload_and_verify_document(
+async def upload_document(
     doc_type: str = Form(...),
     title: str = Form(...),
     doc_number: Optional[str] = Form(None),
@@ -220,155 +228,108 @@ async def upload_and_verify_document(
     product_code: Optional[str] = Form(None),
     issue_date: Optional[str] = Form(None),
     expiry_date: Optional[str] = Form(None),
-    ai_provider: str = Form("auto"),
-    file: Optional[UploadFile] = File(None),
+    file: UploadFile = File(...),
     current_user: models.User = Depends(oauth2.require_vendor),
     db: Session = Depends(get_db),
 ):
     """
-    Uploads a vendor compliance document, extracts fields via AI model,
-    verifies validity & expiry date, generates an audit screenshot proof,
-    and automatically schedules expiry alerts if expired or expiring soon.
+    Validates PDF/JPG/PNG upload strictly (magic bytes + size limit + UUID name),
+    extracts metadata via Gemini (with OCR fallback for scans), stores extracted fields
+    separately from vendor claims, and sets status=MANUAL_REQUIRED (never fakes PASS!).
     """
     vp = _get_vendor_profile(current_user, db)
+    rel_path, orig_name, mime_type, size_bytes = await validate_and_save_upload(
+        file, subdir="vendor_docs", prefix=f"v{vp.id}"
+    )
+    abs_path = str(Path(settings.storage_dir) / rel_path)
+    extracted_text, ocr_used = extract_text_with_ocr(abs_path)
 
-    saved_rel = None
-    extracted_text = ""
-    filename = f"{doc_type}.pdf"
-    if file and file.filename:
-        safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", file.filename)
-        filename = safe_name
-        docs_dir = Path(settings.storage_dir) / "vendor_docs"
-        docs_dir.mkdir(parents=True, exist_ok=True)
-        unique_name = f"v{vp.id}_{int(datetime.now(timezone.utc).timestamp())}_{safe_name}"
-        abs_path = docs_dir / unique_name
-        content = await file.read()
-        abs_path.write_bytes(content)
-        saved_rel = f"vendor_docs/{unique_name}"
-        extracted_text = extract_text_from_file(str(abs_path))
-
-    # AI metadata extraction
-    ai_meta = extract_document_fields(extracted_text, doc_type, filename, provider=ai_provider)
-    final_doc_no = doc_number or ai_meta.get("doc_number")
-    final_authority = issuing_authority or ai_meta.get("issuing_authority")
-    final_product = product_code or ai_meta.get("product_code")
+    ai_res = await ai_provider.extract_document_metadata(extracted_text, doc_type, orig_name)
+    meta = ai_res.data
 
     def _parse_dt(s: Optional[str]) -> Optional[date]:
         if not s:
             return None
         try:
-            return date.fromisoformat(s[:10])
+            return date.fromisoformat(str(s)[:10])
         except Exception:
             return None
-
-    parsed_issue = _parse_dt(issue_date) or _parse_dt(ai_meta.get("issue_date"))
-    parsed_expiry = _parse_dt(expiry_date) or _parse_dt(ai_meta.get("expiry_date"))
-
-    today = date.today()
-    if parsed_expiry:
-        days_left = (parsed_expiry - today).days
-        if days_left < 0:
-            doc_status = "EXPIRED"
-            notes = f"Verification flagged EXPIRED: lapsed {abs(days_left)} day(s) ago on {parsed_expiry.isoformat()}."
-            confidence = 0.98
-        elif days_left <= settings.expiry_alert_days:
-            doc_status = "EXPIRING_SOON"
-            notes = f"Verified active, but expiring in {days_left} day(s) on {parsed_expiry.isoformat()}. Renewal alert created."
-            confidence = 0.96
-        else:
-            doc_status = "VERIFIED"
-            notes = f"Verified active and compliant on public registry simulation (valid for {days_left} more days)."
-            confidence = 0.97
-    else:
-        doc_status = "VERIFIED" if final_doc_no else "MANUAL_REQUIRED"
-        notes = (
-            f"Document number {final_doc_no} recorded; add expiry date to enable automated renewal alerts."
-            if final_doc_no
-            else "No document number or expiry date detected — routed for officer manual check."
-        )
-        confidence = 0.90 if final_doc_no else 0.62
-
-    source_map = {
-        "BIS_LICENCE": f"https://www.manakonline.in/MANAK/ApplicationLicenceSearch?cml={final_doc_no or 'search'}",
-        "GST_CERT": f"https://services.gst.gov.in/services/searchtp?gstin={final_doc_no or vp.gstin or ''}",
-        "MCA_INC": "https://www.mca.gov.in/mcafoportal/viewCompanyMasterData.do",
-        "MSME_UDYAM": "https://udyamregistration.gov.in/Udyam_Verify.aspx",
-    }
-    source_url = source_map.get(doc_type, "https://tenderlens.gov.in/vault/verify")
-
-    proof_rel = generate_evidence_screenshot(
-        filename_prefix=f"vdoc_v{vp.id}",
-        registry_title=f"{doc_type.replace('_', ' ')} Verification",
-        source_url=source_url,
-        status=doc_status,
-        fields={
-            "Vendor": vp.company_name,
-            "Document Title": title,
-            "Document No.": final_doc_no or "Pending",
-            "Issuing Authority": final_authority or "Authorized Body",
-            "Product / Scope": final_product or "General",
-            "Issue Date": str(parsed_issue or "Not stated"),
-            "Expiry Date": str(parsed_expiry or "No expiry / N/A"),
-        },
-        finding=notes,
-        agent_name=f"Vault Verifier ({ai_meta.get('ai_model_used', 'Local NLP')})",
-        confidence=confidence,
-    )
 
     doc = models.VendorDocument(
         vendor_id=vp.id,
         doc_type=doc_type,
-        doc_number=final_doc_no,
         title=title,
-        issuing_authority=final_authority,
-        product_code=final_product,
-        issue_date=parsed_issue,
-        expiry_date=parsed_expiry,
-        file_path=saved_rel,
-        extracted_text=extracted_text[:4000] if extracted_text else None,
-        status=doc_status,
-        verification_notes=notes,
-        source_url=source_url,
-        proof_image_path=proof_rel,
-        confidence=confidence,
-        ai_model_used=ai_meta.get("ai_model_used", "TenderLens Local NLP Engine"),
-        verified_at=datetime.now(timezone.utc),
+        # Vendor claims (explicitly NOT proof!)
+        doc_number=doc_number or None,
+        issuing_authority=issuing_authority or None,
+        product_code=product_code or None,
+        issue_date=_parse_dt(issue_date),
+        expiry_date=_parse_dt(expiry_date),
+        # AI-extracted candidates for vendor confirmation
+        extracted_doc_number=meta.doc_number,
+        extracted_authority=meta.issuing_authority,
+        extracted_product_code=meta.product_code,
+        extracted_issue_date=_parse_dt(meta.issue_date),
+        extracted_expiry_date=_parse_dt(meta.expiry_date),
+        vendor_confirmed=False,
+        file_path=rel_path,
+        original_filename=orig_name,
+        mime_type=mime_type,
+        file_size_bytes=size_bytes,
+        extracted_text=extracted_text[:6000] if extracted_text else None,
+        ocr_used=ocr_used,
+        status="MANUAL_REQUIRED",
+        verification_notes=(
+            "Uploaded and extracted. Vendor must confirm extracted fields; "
+            "PASS requires live registry verification or a named officer confirmation."
+        ),
+        ai_model_used=ai_res.model_used,
+        ai_fallback_used=ai_res.fallback_used,
+        ai_error=ai_res.error_detail,
     )
     db.add(doc)
     db.flush()
-
-    if doc_status == "EXPIRED":
-        create_notification(
-            db,
-            current_user.id,
-            "DOC_EXPIRED",
-            "CRITICAL",
-            f"Uploaded Document Expired: {title}",
-            notes,
-            "/vendor/documents",
-        )
-    elif doc_status == "EXPIRING_SOON":
-        create_notification(
-            db,
-            current_user.id,
-            "DOC_EXPIRY",
-            "WARNING",
-            f"Upcoming Renewal Alert: {title}",
-            notes,
-            "/vendor/documents",
-        )
-
     recompute_vendor_readiness(db, vp)
-    if doc_status == "VERIFIED" and vp.verification_status == "PENDING":
-        vp.verification_status = "VERIFIED"
     log_audit(
         db,
-        "DOCUMENT_UPLOADED_AND_VERIFIED",
+        "DOCUMENT_UPLOADED",
         "VENDOR_DOCUMENT",
         doc.id,
-        f"{doc_type} ({doc_status}) via {doc.ai_model_used}",
+        f"{doc_type} ({orig_name}, {size_bytes}B, ocr={ocr_used}, model={ai_res.model_used})",
         actor=current_user,
     )
+    db.commit()
+    db.refresh(doc)
+    return _serialize_doc(doc)
+
+
+@router.post("/documents/{doc_id}/confirm")
+def confirm_document_fields(
+    doc_id: int,
+    payload: schemas.DocumentConfirmRequest,
+    current_user: models.User = Depends(oauth2.require_vendor),
+    db: Session = Depends(get_db),
+):
+    """Vendor confirms extracted fields. Remains MANUAL_REQUIRED until verified by live source or officer."""
+    vp = _get_vendor_profile(current_user, db)
+    doc = (
+        db.query(models.VendorDocument)
+        .filter(models.VendorDocument.id == doc_id, models.VendorDocument.vendor_id == vp.id)
+        .first()
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    for k in ("doc_number", "issuing_authority", "product_code", "issue_date", "expiry_date"):
+        val = getattr(payload, k)
+        if val is not None:
+            setattr(doc, k, val)
+    doc.vendor_confirmed = True
+    doc.vendor_confirmed_at = datetime.now(timezone.utc)
+    if doc.expiry_date and doc.expiry_date < date.today():
+        doc.status = "EXPIRED"
+    recompute_vendor_readiness(db, vp)
+    log_audit(db, "DOCUMENT_FIELDS_CONFIRMED", "VENDOR_DOCUMENT", doc.id, "Vendor confirmed extracted claim fields", actor=current_user)
     db.commit()
     db.refresh(doc)
     return _serialize_doc(doc)
@@ -388,6 +349,10 @@ def delete_document(
     )
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+    if doc.file_path:
+        p = Path(settings.storage_dir) / doc.file_path
+        if p.exists():
+            p.unlink(missing_ok=True)
     db.delete(doc)
     db.flush()
     recompute_vendor_readiness(db, vp)
@@ -396,7 +361,6 @@ def delete_document(
 
 @router.get("/public/{vendor_id}")
 def get_public_vendor_profile(vendor_id: int, db: Session = Depends(get_db)):
-    """Public LinkedIn-style verified Vendor Profile viewable by government officers & peers."""
     vp = db.query(models.VendorProfile).filter(models.VendorProfile.id == vendor_id).first()
     if not vp:
         raise HTTPException(status_code=404, detail="Vendor not found")
@@ -417,9 +381,9 @@ def get_public_vendor_profile(vendor_id: int, db: Session = Depends(get_db)):
                 "title": d.title,
                 "doc_number": d.doc_number,
                 "product_code": d.product_code,
-                "expiry_date": d.expiry_date,
+                "expiry_date": d.expiry_date or d.extracted_expiry_date,
                 "status": d.status,
-                "proof_image_url": f"/media/{d.proof_image_path}" if d.proof_image_path else None,
+                "is_simulated": d.is_simulated,
             }
             for d in docs
         ],
@@ -431,15 +395,4 @@ def get_public_vendor_profile(vendor_id: int, db: Session = Depends(get_db)):
             "flagged": sum(1 for b in bids if b.status == "FLAGGED"),
             "avg_tech_score": round(sum(b.technical_score for b in bids) / len(bids), 1) if bids else 0.0,
         },
-        "recent_bids": [
-            {
-                "tender_title": b.tender.title if b.tender else "",
-                "tender_ref": b.tender.tender_ref if b.tender else "",
-                "status": b.status,
-                "rank_label": b.rank_label,
-                "technical_score": b.technical_score,
-                "submitted_at": b.submitted_at,
-            }
-            for b in bids[:6]
-        ],
     }

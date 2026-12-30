@@ -41,6 +41,23 @@ export async function apiFetch<T = any>(
   return data as T;
 }
 
+export async function downloadProtectedFile(endpoint: string, filename = "file"): Promise<void> {
+  const token = getToken();
+  const res = await fetch(mediaUrl(endpoint), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Could not download file (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function formatINR(val?: number | null): string {
   if (val === null || val === undefined) return "₹0";
   return new Intl.NumberFormat("en-IN", {

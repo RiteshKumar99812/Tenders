@@ -2,8 +2,9 @@ from datetime import date
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from .. import models, oauth2
+from ..config import settings
 from ..database import get_db
-from ..services.ai_models import get_available_providers
+from ..services.ai_provider import ai_provider
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics & Audit"])
 
@@ -49,14 +50,16 @@ def govt_dashboard_stats(
             "qualified_bids": sum(1 for b in bids if b.status in ("QUALIFIED", "AWARDED")),
             "disqualified_bids": sum(1 for b in bids if b.status in ("DISQUALIFIED", "REJECTED")),
             "flagged_bids": sum(1 for b in bids if b.status == "FLAGGED"),
+            "manual_review_bids": sum(1 for b in bids if b.status == "MANUAL_REQUIRED"),
             "registered_vendors": len(vendors),
             "evidence_proofs": proofs,
-            "expired_vendor_docs": sum(1 for d in docs if d.expiry_date and d.expiry_date < today),
-            "expiring_soon_docs": sum(
-                1 for d in docs if d.expiry_date and 0 <= (d.expiry_date - today).days <= 60
+            "expired_vendor_docs": sum(
+                1 for d in docs if (d.expiry_date or d.extracted_expiry_date) and (d.expiry_date or d.extracted_expiry_date) < today
             ),
         },
-        "ai_providers": get_available_providers(),
+        "verification_mode": settings.verification_mode,
+        "tinyfish_configured": bool(settings.tinyfish_api_key),
+        "ai_providers": ai_provider.status_summary(),
         "recent_tenders": [
             {
                 "id": t.id,
@@ -65,6 +68,7 @@ def govt_dashboard_stats(
                 "portal_name": t.portal_name,
                 "evaluation_method": t.evaluation_method,
                 "status": t.status,
+                "checklist_confirmed": t.checklist_confirmed,
                 "bid_count": len(t.bids),
                 "flagged_count": sum(1 for b in t.bids if b.status == "FLAGGED"),
             }
@@ -78,26 +82,21 @@ def fraud_collusion_graph(
     current_user: models.User = Depends(oauth2.require_govt_officer),
     db: Session = Depends(get_db),
 ):
-    """Builds cross-tender entity resolution graph for bid-rigging / cartel detection."""
     vendors = db.query(models.VendorProfile).all()
-    nodes = []
+    nodes = [
+        {
+            "id": v.id,
+            "label": v.company_name,
+            "city": v.city or "India",
+            "gstin": v.gstin,
+            "category": v.category,
+            "flagged_bids": sum(1 for b in v.bids if b.status == "FLAGGED"),
+            "disqualified_bids": sum(1 for b in v.bids if b.status in ("DISQUALIFIED", "REJECTED")),
+            "total_bids": len(v.bids),
+        }
+        for v in vendors
+    ]
     edges = []
-
-    for v in vendors:
-        v_bids = v.bids
-        nodes.append(
-            {
-                "id": v.id,
-                "label": v.company_name,
-                "city": v.city or "India",
-                "gstin": v.gstin,
-                "category": v.category,
-                "flagged_bids": sum(1 for b in v_bids if b.status == "FLAGGED"),
-                "disqualified_bids": sum(1 for b in v_bids if b.status in ("DISQUALIFIED", "REJECTED")),
-                "total_bids": len(v_bids),
-            }
-        )
-
     for i in range(len(vendors)):
         for j in range(i + 1, len(vendors)):
             a, b = vendors[i], vendors[j]
@@ -108,10 +107,9 @@ def fraud_collusion_graph(
             if a.contact_phone and b.contact_phone and len(a.contact_phone) >= 8:
                 if _norm(a.contact_phone) == _norm(b.contact_phone):
                     reasons.append("Shared Phone")
-            common_dirs = _parse_dirs(a.directors).intersection(_parse_dirs(b.directors))
-            if common_dirs:
-                reasons.append(f"Shared Director: {', '.join(sorted(common_dirs)).title()}")
-
+            common = _parse_dirs(a.directors).intersection(_parse_dirs(b.directors))
+            if common:
+                reasons.append(f"Shared Director: {', '.join(sorted(common)).title()}")
             if reasons:
                 edges.append(
                     {
@@ -124,7 +122,6 @@ def fraud_collusion_graph(
                     }
                 )
 
-    # Price anomaly data across tenders with benchmarks
     anomalies = []
     for t in db.query(models.Tender).all():
         if not t.price_benchmark:
@@ -143,7 +140,6 @@ def fraud_collusion_graph(
                     "price_unit": t.price_unit,
                 }
             )
-
     return {"nodes": nodes, "edges": edges, "price_anomalies": anomalies}
 
 
@@ -154,32 +150,34 @@ def list_all_vendors(
 ):
     today = date.today()
     vendors = db.query(models.VendorProfile).order_by(models.VendorProfile.readiness_score.desc()).all()
-    out = []
-    for v in vendors:
-        docs = v.documents
-        out.append(
-            {
-                "id": v.id,
-                "company_name": v.company_name,
-                "category": v.category,
-                "city": v.city,
-                "state": v.state,
-                "gstin": v.gstin,
-                "is_msme": v.is_msme,
-                "is_debarred": v.is_debarred,
-                "years_in_business": v.years_in_business,
-                "annual_turnover_lakhs": v.annual_turnover_lakhs,
-                "verification_status": v.verification_status,
-                "readiness_score": v.readiness_score,
-                "doc_count": len(docs),
-                "expired_docs": sum(1 for d in docs if d.expiry_date and d.expiry_date < today),
-                "expiring_docs": sum(
-                    1 for d in docs if d.expiry_date and 0 <= (d.expiry_date - today).days <= 60
-                ),
-                "total_bids": len(v.bids),
-            }
-        )
-    return out
+    return [
+        {
+            "id": v.id,
+            "company_name": v.company_name,
+            "category": v.category,
+            "city": v.city,
+            "state": v.state,
+            "gstin": v.gstin,
+            "is_msme": v.is_msme,
+            "is_debarred": v.is_debarred,
+            "years_in_business": v.years_in_business,
+            "annual_turnover_lakhs": v.annual_turnover_lakhs,
+            "verification_status": v.verification_status,
+            "readiness_score": v.readiness_score,
+            "doc_count": len(v.documents),
+            "expired_docs": sum(
+                1 for d in v.documents if (d.expiry_date or d.extracted_expiry_date) and (d.expiry_date or d.extracted_expiry_date) < today
+            ),
+            "expiring_docs": sum(
+                1
+                for d in v.documents
+                if (d.expiry_date or d.extracted_expiry_date)
+                and 0 <= ((d.expiry_date or d.extracted_expiry_date) - today).days <= 60
+            ),
+            "total_bids": len(v.bids),
+        }
+        for v in vendors
+    ]
 
 
 @router.get("/audit-logs")

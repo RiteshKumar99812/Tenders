@@ -103,7 +103,8 @@ export default function VendorLayout({
                 {session.email}
               </div>
               <button
-                onClick={() => {
+                onClick={async () => {
+                  await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
                   clearSession();
                   router.push("/vendor/login");
                 }}

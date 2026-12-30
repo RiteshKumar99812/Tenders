@@ -1,7 +1,19 @@
 from datetime import date, datetime, timezone
+from typing import List
 from sqlalchemy.orm import Session
 from .. import models
 from ..config import settings
+from .email_service import send_email
+
+
+def _thresholds() -> List[int]:
+    vals = []
+    for part in settings.expiry_alert_days.split(","):
+        try:
+            vals.append(int(part.strip()))
+        except ValueError:
+            continue
+    return sorted(vals or [60, 30, 7, 0], reverse=True)
 
 
 def log_audit(
@@ -12,16 +24,17 @@ def log_audit(
     details: str = "",
     actor: models.User = None,
 ):
-    entry = models.AuditLog(
-        actor_id=actor.id if actor else None,
-        actor_email=actor.email if actor else "system@tenderlens.gov.in",
-        actor_role=actor.role if actor else "SYSTEM",
-        action=action,
-        entity_type=entity_type,
-        entity_id=str(entity_id),
-        details=details,
+    db.add(
+        models.AuditLog(
+            actor_id=actor.id if actor else None,
+            actor_email=actor.email if actor else "system@tenderlens.local",
+            actor_role=actor.role if actor else "SYSTEM",
+            action=action,
+            entity_type=entity_type,
+            entity_id=str(entity_id),
+            details=details,
+        )
     )
-    db.add(entry)
 
 
 def create_notification(
@@ -46,27 +59,30 @@ def create_notification(
 
 
 def recompute_vendor_readiness(db: Session, vendor: models.VendorProfile) -> float:
-    """Computes vendor readiness score (0–100) based on valid vault docs & experiences."""
+    """Computes vendor readiness from confirmed/verified documents & experiences."""
     today = date.today()
     docs = db.query(models.VendorDocument).filter(models.VendorDocument.vendor_id == vendor.id).all()
     exps = db.query(models.VendorExperience).filter(models.VendorExperience.vendor_id == vendor.id).all()
 
-    score = 15.0  # Base profile
+    score = 10.0
     if vendor.gstin:
         score += 10.0
     if vendor.registered_address and vendor.contact_phone:
         score += 5.0
 
-    valid_types = set()
+    verified_types = set()
     expired_penalty = 0.0
     for d in docs:
-        if d.expiry_date and d.expiry_date < today:
+        eff_expiry = d.expiry_date or d.extracted_expiry_date
+        if eff_expiry and eff_expiry < today:
             expired_penalty += 10.0
-        elif d.status in ("VERIFIED", "EXPIRING_SOON"):
-            valid_types.add(d.doc_type)
+        elif d.status == "VERIFIED":
+            verified_types.add(d.doc_type)
+        elif d.vendor_confirmed and d.status in ("MANUAL_REQUIRED", "EXPIRING_SOON"):
+            score += 5.0
 
-    score += min(45.0, len(valid_types) * 11.25)
-    score += min(25.0, len(exps) * 8.5)
+    score += min(45.0, len(verified_types) * 15.0)
+    score += min(25.0, len(exps) * 8.0)
     score -= expired_penalty
     if vendor.is_debarred:
         score = min(score, 20.0)
@@ -76,73 +92,91 @@ def recompute_vendor_readiness(db: Session, vendor: models.VendorProfile) -> flo
     return final_score
 
 
-def scan_document_expiries(db: Session, alert_window_days: int = None) -> int:
+def _match_threshold(days_left: int, thresholds: List[int]) -> int | None:
+    if days_left <= 0:
+        return 0
+    for t in sorted(thresholds):
+        if t > 0 and days_left <= t:
+            return t
+    return None
+
+
+def scan_document_expiries(db: Session) -> dict:
     """
-    Updates VendorDocument expiry statuses and generates deduplicated notifications
-    for expired or soon-to-expire vendor certificates.
-    Returns count of new notifications created.
+    Daily expiry alert engine for thresholds 60, 30, 7, and 0 (expired).
+    Sends deduplicated IN_APP notifications and EMAIL alerts using NotificationDeliveryLog.
     """
-    window = alert_window_days or settings.expiry_alert_days
     today = date.today()
-    created_count = 0
+    thresholds = _thresholds()
+    in_app_sent = 0
+    emails_sent = 0
 
     docs = db.query(models.VendorDocument).all()
     for doc in docs:
-        if not doc.expiry_date:
-            continue
-        days_left = (doc.expiry_date - today).days
-        vendor = doc.vendor
-        if not vendor:
+        eff_expiry = doc.expiry_date or doc.extracted_expiry_date
+        if not eff_expiry or not doc.vendor or not doc.vendor.user:
             continue
 
-        new_notif = None
-        if days_left < 0:
+        days_left = (eff_expiry - today).days
+        bucket = _match_threshold(days_left, thresholds)
+        if bucket is None:
+            continue
+
+        if bucket == 0:
             doc.status = "EXPIRED"
+            ntype, sev = "DOC_EXPIRED", "CRITICAL"
             title = f"Document Expired: {doc.title}"
             msg = (
-                f"Your {doc.doc_type.replace('_', ' ')} ({doc.doc_number or doc.title}) expired "
-                f"{abs(days_left)} day(s) ago on {doc.expiry_date.isoformat()}. "
-                "Bids relying on this document will be auto-disqualified until renewed."
+                f"Your {doc.doc_type.replace('_', ' ')} expired on {eff_expiry.isoformat()} "
+                f"({abs(days_left)} day(s) ago). Upload a renewed copy to remain bid-eligible."
             )
-            new_notif = ("DOC_EXPIRED", "CRITICAL", title, msg)
-        elif days_left <= window:
-            if doc.status in ("VERIFIED", "PENDING"):
+        else:
+            if doc.status not in ("EXPIRED", "REJECTED"):
                 doc.status = "EXPIRING_SOON"
-            sev = "WARNING" if days_left <= 30 else "INFO"
-            title = f"Renewal Alert ({days_left}d left): {doc.title}"
+            ntype = "DOC_EXPIRY"
+            sev = "WARNING" if bucket <= 30 else "INFO"
+            title = f"Renewal Alert ({bucket}d threshold, {days_left}d left): {doc.title}"
             msg = (
-                f"Your {doc.doc_type.replace('_', ' ')} ({doc.doc_number or doc.title}) expires on "
-                f"{doc.expiry_date.isoformat()} ({days_left} day(s) remaining). Renew now to stay bid-ready."
+                f"Your {doc.doc_type.replace('_', ' ')} expires on {eff_expiry.isoformat()} "
+                f"({days_left} day(s) remaining). Please renew before submission deadlines."
             )
-            new_notif = ("DOC_EXPIRY", sev, title, msg)
 
-        if new_notif:
-            ntype, sev, title, msg = new_notif
-            existing = (
-                db.query(models.Notification)
-                .filter(
-                    models.Notification.user_id == vendor.user_id,
-                    models.Notification.notif_type == ntype,
-                    models.Notification.title == title,
+        user = doc.vendor.user
+
+        # In-app deduplicated delivery
+        has_in_app = (
+            db.query(models.NotificationDeliveryLog)
+            .filter_by(document_id=doc.id, threshold_days=bucket, channel="IN_APP")
+            .first()
+        )
+        if not has_in_app:
+            create_notification(db, user.id, ntype, sev, title, msg, "/vendor/documents")
+            db.add(
+                models.NotificationDeliveryLog(
+                    document_id=doc.id, threshold_days=bucket, channel="IN_APP"
                 )
-                .first()
             )
-            if not existing:
-                create_notification(
-                    db,
-                    user_id=vendor.user_id,
-                    notif_type=ntype,
-                    severity=sev,
-                    title=title,
-                    message=msg,
-                    link_url="/vendor/documents",
-                )
-                doc.last_alert_sent_at = datetime.now(timezone.utc)
-                created_count += 1
+            doc.last_alert_sent_at = datetime.now(timezone.utc)
+            in_app_sent += 1
 
-    # Recompute readiness for all vendors
+        # Email deduplicated delivery
+        has_email = (
+            db.query(models.NotificationDeliveryLog)
+            .filter_by(document_id=doc.id, threshold_days=bucket, channel="EMAIL")
+            .first()
+        )
+        if not has_email:
+            ok, _ = send_email(user.email, title, msg, log_body_on_local=False)
+            if ok:
+                db.add(
+                    models.NotificationDeliveryLog(
+                        document_id=doc.id, threshold_days=bucket, channel="EMAIL"
+                    )
+                )
+                emails_sent += 1
+
     for v in db.query(models.VendorProfile).all():
         recompute_vendor_readiness(db, v)
 
     db.commit()
-    return created_count
+    return {"in_app_sent": in_app_sent, "emails_sent": emails_sent, "thresholds": thresholds}

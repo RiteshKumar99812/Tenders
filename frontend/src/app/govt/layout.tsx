@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ProtectedPortal } from "@/components/ProtectedPortal";
+import { apiFetch } from "@/lib/api";
 import { clearSession } from "@/lib/auth";
 
 export default function GovtLayout({
@@ -80,7 +81,8 @@ export default function GovtLayout({
                 {session.email}
               </div>
               <button
-                onClick={() => {
+                onClick={async () => {
+                  await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
                   clearSession();
                   router.push("/govt/login");
                 }}

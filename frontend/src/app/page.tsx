@@ -219,7 +219,7 @@ export default function LandingPage() {
             </div>
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-stone-600 bg-white border border-stone-200 rounded-full px-3.5 py-1.5">
               <Cpu className="w-3.5 h-3.5 text-[#E85527]" />
-              Supports Gemini 2.5 · GPT-4o Mini · Local NLP Engine
+              Supports Gemini 3.8 Flash · Groq GPT-OSS-120B · Strict Local Fallback
             </div>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">

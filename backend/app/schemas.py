@@ -3,7 +3,7 @@ from typing import Any, List, Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
-# --- Auth & Users (Sociall-compatible schemas) ---
+# --- Auth & Sessions ---
 class Token(BaseModel):
     access_token: str
     token_type: str
@@ -11,28 +11,22 @@ class Token(BaseModel):
     user_id: Optional[int] = None
     full_name: Optional[str] = None
     email: Optional[str] = None
+    token_id: Optional[str] = None
     vendor_profile_id: Optional[int] = None
 
 
 class TokenData(BaseModel):
     id: Optional[str] = None
     role: Optional[str] = None
+    token_id: Optional[str] = None
 
 
-class UserCreate(BaseModel):
+class VendorSignupRequestOTP(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6)
-    full_name: Optional[str] = ""
+    password: str = Field(..., min_length=8)
+    full_name: str = Field(..., min_length=2)
     phone_number: Optional[str] = None
-    role: str = "VENDOR"
-
-
-class VendorRegister(BaseModel):
-    email: EmailStr
-    password: str = Field(..., min_length=6)
-    full_name: str
-    phone_number: Optional[str] = None
-    company_name: str
+    company_name: str = Field(..., min_length=2)
     category: str = "Construction Materials"
     gstin: Optional[str] = None
     cin: Optional[str] = None
@@ -40,23 +34,52 @@ class VendorRegister(BaseModel):
     city: Optional[str] = None
     state: Optional[str] = None
     is_msme: bool = False
-    years_in_business: int = 1
-    annual_turnover_lakhs: float = 0.0
 
 
-class GovtRegister(BaseModel):
+class VerifyOTPRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6)
-    full_name: str
-    phone_number: Optional[str] = None
-    department: str
-    officer_id: str
+    otp_code: str = Field(..., min_length=6, max_length=6)
+
+
+class ResendOTPRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    reset_code: str = Field(..., min_length=6, max_length=64)
+    new_password: str = Field(..., min_length=8)
 
 
 class PortalLogin(BaseModel):
     email: EmailStr
     password: str
     portal: str  # "VENDOR" | "GOVT_OFFICER"
+    recaptcha_token: Optional[str] = None
+
+
+class UserSessionOut(BaseModel):
+    token_id: str
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    is_new_device: bool
+    is_current: bool = False
+    revoked_at: Optional[datetime] = None
+    expires_at: datetime
+    created_at: datetime
+
+
+class OfficerUserCreate(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    full_name: str = Field(..., min_length=2)
+    department: str = Field(..., min_length=2)
+    officer_id: str = Field(..., min_length=2)
+    phone_number: Optional[str] = None
 
 
 class UserOut(BaseModel):
@@ -67,6 +90,7 @@ class UserOut(BaseModel):
     role: str
     department: Optional[str] = None
     officer_id: Optional[str] = None
+    email_verified: bool
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -112,28 +136,12 @@ class VendorProfileUpdate(BaseModel):
     annual_turnover_lakhs: Optional[float] = None
 
 
-class DocumentOut(BaseModel):
-    id: int
-    vendor_id: int
-    doc_type: str
+class DocumentConfirmRequest(BaseModel):
     doc_number: Optional[str] = None
-    title: str
     issuing_authority: Optional[str] = None
     product_code: Optional[str] = None
     issue_date: Optional[date] = None
     expiry_date: Optional[date] = None
-    days_remaining: Optional[int] = None
-    file_path: Optional[str] = None
-    status: str
-    verification_notes: Optional[str] = None
-    source_url: Optional[str] = None
-    proof_image_url: Optional[str] = None
-    confidence: Optional[float] = None
-    ai_model_used: Optional[str] = None
-    verified_at: Optional[datetime] = None
-    created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class VendorProfileOut(BaseModel):
@@ -177,6 +185,15 @@ class TenderRuleCreate(BaseModel):
     source_clause: Optional[str] = None
 
 
+class TenderRuleUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    required_value: Optional[str] = None
+    is_mandatory: Optional[bool] = None
+    weight: Optional[float] = None
+    source_clause: Optional[str] = None
+
+
 class TenderRuleOut(TenderRuleCreate):
     id: int
     tender_id: int
@@ -188,7 +205,7 @@ class TenderCreate(BaseModel):
     tender_ref: str
     title: str
     department: str
-    category: str = "Construction Materials"
+    category: str = "General"
     portal_name: str = "GeM"
     official_apply_url: str
     description: Optional[str] = None
@@ -201,42 +218,11 @@ class TenderCreate(BaseModel):
     tech_weight: float = 70.0
     fin_weight: float = 30.0
     submission_deadline: Optional[date] = None
-    ai_provider: Optional[str] = "auto"
 
 
-class TenderOut(BaseModel):
-    id: int
-    tender_ref: str
-    title: str
-    department: str
-    category: str
-    portal_name: str
-    official_apply_url: str
-    description: Optional[str] = None
-    nit_text: Optional[str] = None
-    estimated_value_lakhs: float
-    emd_amount: float
-    price_benchmark: Optional[float] = None
-    price_unit: Optional[str] = None
-    evaluation_method: str
-    tech_weight: float
-    fin_weight: float
-    submission_deadline: Optional[date] = None
-    status: str
-    checklist_confirmed: bool
-    ai_model_used: Optional[str] = None
-    ai_summary: Optional[str] = None
-    awarded_bid_id: Optional[int] = None
-    created_at: datetime
-    rules: List[TenderRuleOut] = []
-    bid_count: int = 0
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-# --- Bids & Verification ---
+# --- Bids & Evaluation ---
 class BidCreate(BaseModel):
-    quoted_price: float
+    quoted_price: float = Field(..., gt=0)
     price_unit: Optional[str] = "per unit"
     technical_proposal: Optional[str] = None
     claimed_bis_licence: Optional[str] = None
@@ -244,71 +230,6 @@ class BidCreate(BaseModel):
     claimed_turnover_lakhs: Optional[float] = None
     claimed_years_exp: Optional[int] = None
     portal_bid_ref: Optional[str] = None
-
-
-class EvidenceOut(BaseModel):
-    id: int
-    check_id: int
-    artifact_type: str
-    image_url: str
-    source_url: Optional[str] = None
-    notes: Optional[str] = None
-    captured_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class VerificationCheckOut(BaseModel):
-    id: int
-    bid_id: int
-    rule_id: Optional[int] = None
-    agent_name: str
-    check_key: str
-    requirement_text: str
-    vendor_claim: Optional[str] = None
-    agent_finding: Optional[str] = None
-    status: str
-    source_name: Optional[str] = None
-    source_url: Optional[str] = None
-    valid_from: Optional[date] = None
-    valid_to: Optional[date] = None
-    confidence: Optional[float] = None
-    raw_json: Optional[str] = None
-    checked_at: datetime
-    evidence: List[EvidenceOut] = []
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class BidOut(BaseModel):
-    id: int
-    tender_id: int
-    vendor_id: int
-    vendor_name: Optional[str] = None
-    vendor_city: Optional[str] = None
-    vendor_gstin: Optional[str] = None
-    vendor_is_msme: bool = False
-    quoted_price: float
-    price_unit: Optional[str] = None
-    technical_proposal: Optional[str] = None
-    claimed_bis_licence: Optional[str] = None
-    claimed_gstin: Optional[str] = None
-    claimed_turnover_lakhs: Optional[float] = None
-    claimed_years_exp: Optional[int] = None
-    portal_bid_ref: Optional[str] = None
-    status: str
-    rank_label: Optional[str] = None
-    technical_score: float
-    financial_score: float
-    composite_score: float
-    ai_verdict_summary: Optional[str] = None
-    improvement_feedback: Optional[str] = None
-    officer_decision: Optional[str] = None
-    officer_reason: Optional[str] = None
-    submitted_at: datetime
-    checks: List[VerificationCheckOut] = []
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class OfficerDecision(BaseModel):
@@ -329,25 +250,48 @@ class NotificationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class AuditLogOut(BaseModel):
-    id: int
-    actor_email: Optional[str] = None
-    actor_role: Optional[str] = None
-    action: str
-    entity_type: str
-    entity_id: Optional[str] = None
-    details: Optional[str] = None
-    created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class AIExtractRequest(BaseModel):
     nit_text: str
-    category: str = "Construction Materials"
+    category: str = "General"
     evaluation_method: str = "L1"
-    ai_provider: str = "auto"
 
 
 class EvalRunRequest(BaseModel):
-    ai_provider: str = "auto"
+    verification_mode: Optional[str] = None  # optional override only when allowed by env
+
+
+# --- Strict Pydantic Schemas for AI Provider Outputs (Phase 4) ---
+class ExtractedRuleItem(BaseModel):
+    rule_code: str
+    rule_type: str  # LICENCE_VALID, GST_ACTIVE, NOT_DEBARRED, MIN_TURNOVER, MIN_EXPERIENCE, DOC_REQUIRED, PRICE_BENCHMARK, NO_COLLUSION, TECH_SPEC
+    title: str
+    description: Optional[str] = None
+    required_value: Optional[str] = None
+    is_mandatory: bool = True
+    weight: float = 10.0
+    source_clause: Optional[str] = None
+
+
+class ExtractedNITChecklist(BaseModel):
+    summary: str
+    rules: List[ExtractedRuleItem] = Field(default_factory=list)
+
+
+class ExtractedDocumentMetadata(BaseModel):
+    doc_number: Optional[str] = None
+    issuing_authority: Optional[str] = None
+    product_code: Optional[str] = None
+    issue_date: Optional[str] = None
+    expiry_date: Optional[str] = None
+    summary: str = ""
+
+
+class AIExplanationOutput(BaseModel):
+    summary: str
+    key_points: List[str] = Field(default_factory=list)
+
+
+class AICoachingOutput(BaseModel):
+    summary: str
+    issues: List[str] = Field(default_factory=list)
+    recommended_actions: List[str] = Field(default_factory=list)
